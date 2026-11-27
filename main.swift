@@ -12,6 +12,8 @@ final class DockIconButton: NSButton, NSDraggingSource {
     /// Alpha used when not dragging (dimmed for apps that can no longer be found).
     var restingAlpha: CGFloat = 1 { didSet { if !isDragging { alphaValue = restingAlpha } } }
     var onDragStateChange: ((DockIconButton, Bool) -> Void)?
+    /// Called when the icon is dropped well outside the dock (drag-out removal), with the screen point.
+    var onDragOut: ((DockIconButton, NSPoint) -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -63,6 +65,22 @@ final class DockIconButton: NSButton, NSDraggingSource {
                          operation: NSDragOperation) {
         isDragging = false
         onDragStateChange?(self, false)
+        if operation == [], isOutsideDock(screenPoint) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.onDragOut?(self, screenPoint)
+            }
+        }
+    }
+
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        // Don't slide back to the dock when the drop will remove the icon.
+        session.animatesToStartingPositionsOnCancelOrFail = !isOutsideDock(screenPoint)
+    }
+
+    private func isOutsideDock(_ screenPoint: NSPoint) -> Bool {
+        guard let frame = window?.frame else { return false }
+        return !frame.insetBy(dx: -24, dy: -24).contains(screenPoint)
     }
 
     override func updateTrackingAreas() {
@@ -210,6 +228,9 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     private let store = DockStore()
     private let popover = NSPopover()
     private var menuIsTracking = false
+    private var missingIDs: Set<String> = []
+    private var appFolderWatchers: [DirectoryWatcher] = []
+    private var availabilityWork: DispatchWorkItem?
     private var runningDots: [String: NSView] = [:]
     private weak var dropTargetButton: DockIconButton?
     private var externalDragActive = false
@@ -274,8 +295,14 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         iconDocument.addSubview(appsStackView)
         registerForDraggedTypes([dockReorderType, .fileURL])
         let workspaceCenter = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            workspaceCenter.addObserver(self, selector: #selector(runningAppsChanged(_:)), name: name, object: nil)
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+                     NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            workspaceCenter.addObserver(self, selector: #selector(workspaceChanged(_:)), name: name, object: nil)
+        }
+        // Notice apps being installed, removed or moved so "missing" icons refresh by themselves.
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        appFolderWatchers = ["/Applications", home + "/Applications"].compactMap {
+            DirectoryWatcher(path: $0) { [weak self] in self?.scheduleAvailabilityCheck() }
         }
         visualEffectView.addSubview(iconScroll)
         iconHeight = iconScroll.heightAnchor.constraint(equalToConstant: 0)
@@ -350,6 +377,8 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         }
         runningDots.values.forEach { $0.removeFromSuperview() }
         runningDots = [:]
+        var missing: Set<String> = []
+        defer { missingIDs = missing }
         for entry in store.entries {
             let url = entry.applicationURL
             let icon = (url.map { NSWorkspace.shared.icon(forFile: $0.path) }
@@ -364,10 +393,14 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             button.toolTip = url == nil ? "\(name)（未找到应用）" : name
             button.setAccessibilityLabel(name)
             button.restingAlpha = url == nil ? 0.4 : 1
+            if url == nil { missing.insert(entry.bundleID) }
             button.target = self
             button.action = #selector(launchApp(_:))
             button.onDragStateChange = { [weak self] button, active in
                 self?.setReorderDrag(for: button, active: active)
+            }
+            button.onDragOut = { [weak self] button, point in
+                self?.removeByDragOut(button, at: point)
             }
             button.menu = dockMenu(removing: entry.bundleID)
             appsStackView.addArrangedSubview(button)
@@ -399,8 +432,38 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         runningDots[bundleID] = dot
     }
 
-    @objc private func runningAppsChanged(_ notification: Notification) {
+    @objc private func workspaceChanged(_ notification: Notification) {
         updateRunningIndicators()
+        scheduleAvailabilityCheck()
+    }
+
+    /// Debounced: installers and Finder copies touch the folder many times.
+    private func scheduleAvailabilityCheck() {
+        availabilityWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.refreshAvailability() }
+        availabilityWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    private func refreshAvailability() {
+        // Never rebuild icons out from under an active drag or menu.
+        guard reorderDrag == nil, !externalDragActive, !menuIsTracking else {
+            scheduleAvailabilityCheck()
+            return
+        }
+        let missing = Set(store.entries.filter { $0.applicationURL == nil }.map(\.bundleID))
+        if missing != missingIDs { rebuildIcons() }
+    }
+
+    private func removeByDragOut(_ button: DockIconButton, at screenPoint: NSPoint) {
+        guard let id = button.identifier?.rawValue else { return }
+        if let image = button.image { PoofEffect.show(image, at: screenPoint) }
+        store.remove(id)
+        rebuildIcons()
+    }
+
+    private func dot(for view: NSView) -> NSView? {
+        view.identifier.flatMap { runningDots[$0.rawValue] }
     }
 
     private func updateRunningIndicators() {
@@ -414,9 +477,11 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             reorderDrag = ReorderDrag(button: button, restoreIndex: index)
             // Keep the source in the stack so it reserves a full slot.
             button.alphaValue = 0
+            dot(for: button)?.alphaValue = 0
         } else {
             resetDropPreview()
             button.alphaValue = button.restingAlpha
+            dot(for: button)?.alphaValue = 1
             reorderDrag = nil
         }
         onInteractionChange?()
@@ -582,9 +647,11 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         let rows = appsStackView.arrangedSubviews
         guard let source = rows.firstIndex(of: button), source != destination else { return }
         let affected = rows[min(source, destination)...max(source, destination)]
-        let previousPositions = affected.compactMap { view -> (CALayer, CGFloat)? in
-            guard view !== button, let layer = view.layer else { return nil }
-            return (layer, layer.presentation()?.position.y ?? layer.position.y)
+        // Animate the icons and their running dots together.
+        let previousPositions: [(CALayer, CGFloat)] = affected.flatMap { view -> [(CALayer, CGFloat)] in
+            guard view !== button else { return [] }
+            let layers = [view.layer, dot(for: view)?.layer].compactMap { $0 }
+            return layers.map { ($0, $0.presentation()?.position.y ?? $0.position.y) }
         }
 
         appsStackView.removeArrangedSubview(button)
@@ -780,6 +847,54 @@ private final class PassthroughView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+/// Watches a directory's own entries (add / remove / rename) via a vnode dispatch source.
+private final class DirectoryWatcher {
+    private let source: DispatchSourceFileSystemObject
+
+    init?(path: String, onChange: @escaping () -> Void) {
+        let fd = open(path, O_EVTONLY)
+        guard fd >= 0 else { return nil }
+        source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main
+        )
+        source.setEventHandler(handler: onChange)
+        source.setCancelHandler { close(fd) }
+        source.resume()
+    }
+
+    deinit { source.cancel() }
+}
+
+/// Brief "poof" where an icon was dragged out of the dock: the icon grows and fades away.
+private enum PoofEffect {
+    static func show(_ image: NSImage, at screenPoint: NSPoint) {
+        let size: CGFloat = 38
+        let start = NSRect(x: screenPoint.x - size / 2, y: screenPoint.y - size / 2, width: size, height: size)
+        let window = NSPanel(contentRect: start, styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.level = .floating
+        window.isReleasedWhenClosed = false
+        let imageView = NSImageView(frame: NSRect(origin: .zero, size: start.size))
+        imageView.image = image
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.autoresizingMask = [.width, .height]
+        window.contentView = imageView
+        window.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.25
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            window.animator().setFrame(start.insetBy(dx: -16, dy: -16), display: true)
+            window.animator().alphaValue = 0
+        }, completionHandler: {
+            window.orderOut(nil)
+        })
+    }
+}
+
 struct DockEntry: Codable {
     let bundleID: String
     var path: String? = nil
@@ -818,14 +933,22 @@ final class DockStore {
 
     private static let entriesKey = "DockEntries"
     private(set) var entries: [DockEntry]
+    private let defaults: UserDefaults
 
-    init() {
-        if let data = Self.defaults.data(forKey: Self.entriesKey),
+    init(defaults: UserDefaults = DockStore.defaults) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: Self.entriesKey),
            let saved = try? PropertyListDecoder().decode([DockEntry].self, from: data) {
             entries = saved
         } else {
-            entries = ["com.apple.finder", "com.apple.Safari", "com.apple.Terminal", "com.apple.Notes"]
-                .map { DockEntry(bundleID: $0) }
+            let defaultApps: [(String, String)] = [
+                ("com.apple.finder", "/System/Library/CoreServices/Finder.app"),
+                ("com.apple.Safari", "/Applications/Safari.app"),
+                ("com.apple.Terminal", "/System/Applications/Utilities/Terminal.app"),
+                ("com.apple.Notes", "/System/Applications/Notes.app")
+            ]
+            entries = defaultApps
+                .map { DockEntry(bundleID: $0.0, path: $0.1) }
                 .filter { $0.applicationURL != nil }
         }
     }
@@ -852,7 +975,7 @@ final class DockStore {
 
     private func save() {
         do {
-            Self.defaults.set(try PropertyListEncoder().encode(entries), forKey: Self.entriesKey)
+            defaults.set(try PropertyListEncoder().encode(entries), forKey: Self.entriesKey)
         } catch {
             NSLog("RightSideDock: %@", error.localizedDescription)
         }
@@ -1057,6 +1180,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: FloatingDockPanel?
     private var dock: RightSideDockView?
     private var timer: Timer?
+    private var currentPollInterval: TimeInterval = 0
+    private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
     private var visibility = DockVisibility()
     private var dockScreen: NSScreen?
     private var collapsed = false
@@ -1076,15 +1202,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dock.toggleAutoHide = { [weak self] in
             guard let self else { return }
             DockStore.defaults.set(!self.autoHide, forKey: self.autoHideKey)
+            self.updatePollingTimer()
             self.updateVisibility()
         }
         positionPanel()
         panel.orderFrontRegardless()
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+        updatePollingTimer()
+        updateVisibility()
+    }
+
+    /// Pointer tracking is off when auto-hide is disabled; when enabled, mouse-move
+    /// monitors give instant edge response while a fallback timer runs at 30 Hz near
+    /// the dock (or while expanded) and slows to 4 Hz when collapsed and far away.
+    private func updatePollingTimer(nearEdge: Bool = true) {
+        guard autoHide else {
+            timer?.invalidate()
+            timer = nil
+            currentPollInterval = 0
+            if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
+            if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
+            globalMouseMonitor = nil
+            localMouseMonitor = nil
+            return
+        }
+        if globalMouseMonitor == nil {
+            let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .leftMouseUp, .rightMouseUp]
+            globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+                self?.updateVisibility()
+            }
+            localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+                self?.updateVisibility()
+                return event
+            }
+        }
+        let desired: TimeInterval = (!collapsed || nearEdge) ? (1.0 / 30.0) : 0.25
+        guard abs(currentPollInterval - desired) > 0.001 || timer == nil else { return }
+        timer?.invalidate()
+        currentPollInterval = desired
+        let timer = Timer(timeInterval: desired, repeats: true) { [weak self] _ in
             self?.updateVisibility()
         }
+        timer.tolerance = desired * 0.3
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -1127,6 +1287,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             now: ProcessInfo.processInfo.systemUptime
         )
         setCollapsed(hide, on: screen)
+        if autoHide {
+            let nearEdge = pointer.x >= open.minX - 120 && pointer.x <= physicalEdge + 20
+            updatePollingTimer(nearEdge: nearEdge)
+        }
     }
 
     private func setCollapsed(_ collapsed: Bool, on screen: NSScreen) {
@@ -1142,6 +1306,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.animator().alphaValue = collapsed ? 0 : 1
         }
     }
+}
+
+// MARK: - Self-test (`RightSideDock --self-test`): logic checks without UI.
+private enum SelfTest {
+    static func run() -> Bool {
+        var failures = 0
+        func check(_ ok: Bool, _ name: String) {
+            print(ok ? "✓" : "✗", name)
+            if !ok { failures += 1 }
+        }
+
+        // DockStore, isolated in a throwaway defaults suite.
+        let suite = "RightSideDock.selftest.\(ProcessInfo.processInfo.processIdentifier)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            print("✗ cannot create defaults suite")
+            return false
+        }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DockStore(defaults: defaults)
+        check(store.entries.contains { $0.bundleID == "com.apple.finder" }, "first launch default list includes Finder")
+        check(store.entries.allSatisfy { $0.applicationURL != nil }, "default list only contains installed apps")
+        for entry in store.entries { store.remove(entry.bundleID) }
+        check(store.entries.isEmpty, "remove clears entries")
+        let ids = ["test.a", "test.b", "test.c"]
+        check(ids.allSatisfy { store.append(DockEntry(bundleID: $0, path: "/nowhere/\($0).app")) }, "append new entries")
+        check(!store.append(DockEntry(bundleID: "test.a")), "duplicate append is rejected")
+        store.move("test.c", to: 0)
+        check(store.entries.map(\.bundleID) == ["test.c", "test.a", "test.b"], "move reorders")
+        store.move("test.a", to: 99)
+        check(store.entries.map(\.bundleID) == ["test.c", "test.a", "test.b"], "out-of-range move is ignored")
+        store.remove("test.a")
+        let reloaded = DockStore(defaults: defaults)
+        check(reloaded.entries.map(\.bundleID) == ["test.c", "test.b"], "order persists across reload")
+        check(reloaded.entries.first?.path == "/nowhere/test.c.app", "fallback path persists")
+        check(reloaded.entries.first?.applicationURL == nil, "unknown app resolves as missing")
+        check(DockEntry(bundleID: "test.x", path: "/nowhere/Some App.app").displayName == "Some App",
+              "displayName falls back to saved path")
+        let finderName = DockEntry(bundleID: "com.apple.finder",
+                                   path: "/System/Library/CoreServices/Finder.app").displayName
+        check(!finderName.isEmpty && finderName != "com.apple.finder", "displayName resolves installed app")
+
+        // DockVisibility state machine (0.35 s collapse delay).
+        func step(_ v: inout DockVisibility, inZone: Bool = false, open: Bool = false,
+                  pressed: Bool = false, enabled: Bool = true, at t: TimeInterval) -> Bool {
+            v.shouldCollapse(enabled: enabled, pointerInZone: inZone, interactionOpen: open,
+                             mousePressed: pressed, now: t)
+        }
+        var v = DockVisibility()
+        check(!step(&v, enabled: false, at: 0) && !step(&v, enabled: false, at: 10), "auto-hide off never collapses")
+        v = DockVisibility()
+        check(!step(&v, at: 0) && !step(&v, at: 0.2), "collapse waits for the delay")
+        check(step(&v, at: 0.36), "collapses after the delay")
+        v = DockVisibility()
+        _ = step(&v, at: 0)
+        _ = step(&v, inZone: true, at: 0.1)
+        check(!step(&v, at: 0.4), "re-entering the zone resets the delay")
+        check(step(&v, at: 0.8), "then collapses after a fresh delay")
+        v = DockVisibility()
+        check(!step(&v, open: true, at: 0) && !step(&v, open: true, at: 5), "open popover/menu/drag holds the dock")
+        v = DockVisibility()
+        _ = step(&v, inZone: true, pressed: true, at: 0)
+        check(!step(&v, pressed: true, at: 1), "mouse press that began on the dock holds it")
+        _ = step(&v, at: 2)
+        check(step(&v, at: 2.4), "collapses after release plus delay")
+
+        print(failures == 0 ? "All self-tests passed" : "\(failures) self-test(s) failed")
+        return failures == 0
+    }
+}
+
+if CommandLine.arguments.contains("--self-test") {
+    exit(SelfTest.run() ? 0 : 1)
 }
 
 let app = NSApplication.shared
