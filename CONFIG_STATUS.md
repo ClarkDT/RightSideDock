@@ -30,6 +30,8 @@
 > - Dock 固定在主显示器（菜单栏所在屏），不再随 `NSScreen.main` 在多屏间跳动。
 > - 找不到的应用以半透明图标显示，点击后弹窗询问是否移除。
 > - 右键菜单新增「退出 RightSideDock」。
+> - 正在运行的应用在图标右侧显示小白点；可从 Finder 拖入 `.app` 添加，或把文件拖到图标上用该应用打开。
+> - 新增 `build.sh`：生成 `RightSideDock.app`（不显示在系统 Dock，ad-hoc 签名），`--install` 安装到 `~/Applications` 并启动；`.app` 版右键菜单提供「登录时启动」。`.app` 与裸二进制共用 `RightSideDock` 偏好域，已有的应用列表不会丢。
 > - 下方「文件指纹」为 2026-11-24 旧快照，已过时，以 Git 提交为准。
 
 - 单文件 Swift/AppKit，编译命令为 `swiftc main.swift -o RightSideDock`。

@@ -46,3 +46,13 @@ Implement the functional layer cleanly on top of the verified visual shell:
    - Clicking `⋯` opens the search popover cleanly to the left without distorting the Dock layout.
    - Adding/removing apps persists across restarts.
    - Auto-hide does not trigger while the popover is open, mouse is inside/near the Dock, or a drag state is active.
+
+## 5. Stage C (Implemented 2026-11-28)
+- **Focus handling**: the `⋯` popover temporarily activates the app (`NSApp.activate()`) so the search field accepts typing, then hands focus back to the previously frontmost app on close. Same for the missing-app alert.
+- **Screen**: the dock is pinned to the primary (menu-bar) display (`NSScreen.screens.first`), not `NSScreen.main`.
+- **Missing apps**: dimmed icon (`restingAlpha = 0.4`), click offers removal.
+- **Menu**: right-click menu has 自动隐藏 / 登录时启动 (bundle only, via `SMAppService.mainApp`) / 退出.
+- **Running indicator**: 4pt white dot on the screen-edge side of each running app, updated from `NSWorkspace` launch/terminate notifications. Dots are `PassthroughView` overlays in `iconDocument` constrained to the button, so the hover scale does not move them.
+- **External drops**: dropping only `.app` bundles adds them; dropping other files onto an icon opens them with that app. `externalDragActive` keeps the dock expanded during the drag.
+- **Packaging**: `./build.sh` builds `RightSideDock.app` (`LSUIElement`, ad-hoc signed, bundle ID `com.rightsidedock.app`); `./build.sh --install` copies it to `~/Applications` and launches it. The bundle reads/writes the same `RightSideDock` defaults domain as the raw binary.
+- In sandboxed environments, compile with `SWIFTC_FLAGS="-module-cache-path /tmp/rsd-mc" ./build.sh`.

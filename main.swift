@@ -1,4 +1,5 @@
 import Cocoa
+import ServiceManagement
 import UniformTypeIdentifiers
 
 // MARK: - 1. 悬停平滑放大图标按钮
@@ -85,6 +86,11 @@ final class DockIconButton: NSButton, NSDraggingSource {
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         animateScale(to: 1.0)
+    }
+
+    /// Visual feedback while files are dragged over this icon from another app.
+    func setDropHighlight(_ on: Bool) {
+        animateScale(to: on ? hoverScale : 1)
     }
 
     private func animateScale(to targetScale: CGFloat, animated: Bool = true) {
@@ -204,11 +210,16 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     private let store = DockStore()
     private let popover = NSPopover()
     private var menuIsTracking = false
+    private var runningDots: [String: NSView] = [:]
+    private weak var dropTargetButton: DockIconButton?
+    private var externalDragActive = false
     var onLayoutChange: (() -> Void)?
     var onInteractionChange: (() -> Void)?
     var toggleAutoHide: (() -> Void)?
     var isAutoHideEnabled: (() -> Bool)?
-    var hasOpenInteraction: Bool { popover.isShown || menuIsTracking || reorderDrag != nil }
+    var hasOpenInteraction: Bool {
+        popover.isShown || menuIsTracking || reorderDrag != nil || externalDragActive
+    }
 
     private let dividerView = NSBox()
     private let moreButton = MoreTriggerButton(frame: NSRect(x: 0, y: 0, width: 24, height: 20))
@@ -261,7 +272,11 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         iconScroll.drawsBackground = false
         iconScroll.documentView = iconDocument
         iconDocument.addSubview(appsStackView)
-        registerForDraggedTypes([dockReorderType])
+        registerForDraggedTypes([dockReorderType, .fileURL])
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            workspaceCenter.addObserver(self, selector: #selector(runningAppsChanged(_:)), name: name, object: nil)
+        }
         visualEffectView.addSubview(iconScroll)
         iconHeight = iconScroll.heightAnchor.constraint(equalToConstant: 0)
         iconHeight.isActive = true
@@ -333,6 +348,8 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             appsStackView.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
+        runningDots.values.forEach { $0.removeFromSuperview() }
+        runningDots = [:]
         for entry in store.entries {
             let url = entry.applicationURL
             let icon = (url.map { NSWorkspace.shared.icon(forFile: $0.path) }
@@ -358,8 +375,37 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                 button.widthAnchor.constraint(equalToConstant: 40),
                 button.heightAnchor.constraint(equalToConstant: 40)
             ])
+            addRunningDot(for: button, bundleID: entry.bundleID)
         }
+        updateRunningIndicators()
         onLayoutChange?()
+    }
+
+    /// Small dot on the screen-edge side of an icon, like the system Dock on the right.
+    private func addRunningDot(for button: DockIconButton, bundleID: String) {
+        let dot = PassthroughView()
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 2
+        dot.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.85).cgColor
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        dot.isHidden = true
+        iconDocument.addSubview(dot)
+        NSLayoutConstraint.activate([
+            dot.widthAnchor.constraint(equalToConstant: 4),
+            dot.heightAnchor.constraint(equalToConstant: 4),
+            dot.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+            dot.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 3)
+        ])
+        runningDots[bundleID] = dot
+    }
+
+    @objc private func runningAppsChanged(_ notification: Notification) {
+        updateRunningIndicators()
+    }
+
+    private func updateRunningIndicators() {
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        for (id, dot) in runningDots { dot.isHidden = !running.contains(id) }
     }
 
     private func setReorderDrag(for button: DockIconButton, active: Bool) {
@@ -381,6 +427,105 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        reorderDrag == nil ? externalDraggingUpdated(sender) : reorderDraggingUpdated(sender)
+    }
+
+    // MARK: External drags (Finder files / apps)
+
+    private func draggedFileURLs(_ sender: NSDraggingInfo) -> [URL] {
+        sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] ?? []
+    }
+
+    private func appEntries(in urls: [URL]) -> [DockEntry] {
+        urls.compactMap { url in
+            guard url.pathExtension.lowercased() == "app",
+                  let id = Bundle(url: url)?.bundleIdentifier else { return nil }
+            return DockEntry(bundleID: id, path: url.path)
+        }
+    }
+
+    private func entry(for button: DockIconButton) -> DockEntry? {
+        store.entries.first { $0.bundleID == button.identifier?.rawValue }
+    }
+
+    private func iconButton(at windowPoint: NSPoint) -> DockIconButton? {
+        let clip = iconScroll.contentView
+        guard clip.bounds.contains(clip.convert(windowPoint, from: nil)) else { return nil }
+        let point = iconDocument.convert(windowPoint, from: nil)
+        // Grow hit areas into the gaps so the highlight doesn't flicker between icons.
+        return appsStackView.arrangedSubviews.lazy.compactMap { $0 as? DockIconButton }.first {
+            self.iconDocument.convert($0.bounds, from: $0).insetBy(dx: -10, dy: -6).contains(point)
+        }
+    }
+
+    private func preferredOperation(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let mask = sender.draggingSourceOperationMask
+        return [NSDragOperation.copy, .generic, .link].first { mask.contains($0) } ?? []
+    }
+
+    /// Dropping only .app bundles adds them; dropping other files onto an icon opens them with that app.
+    private func externalDraggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let urls = draggedFileURLs(sender)
+        guard !urls.isEmpty else { endExternalDrag(); return [] }
+        if !externalDragActive {
+            externalDragActive = true
+            onInteractionChange?()
+        }
+        let apps = appEntries(in: urls)
+        if !apps.isEmpty, apps.count == urls.count {
+            setDropTarget(nil)
+            let hasNew = apps.contains { app in !store.entries.contains { $0.bundleID == app.bundleID } }
+            return hasNew ? preferredOperation(sender) : []
+        }
+        let target = iconButton(at: sender.draggingLocation)
+        let canOpen = target.flatMap { entry(for: $0)?.applicationURL } != nil
+        setDropTarget(canOpen ? target : nil)
+        return canOpen ? preferredOperation(sender) : []
+    }
+
+    private func performExternalDrop(_ sender: NSDraggingInfo) -> Bool {
+        defer { endExternalDrag() }
+        let urls = draggedFileURLs(sender)
+        let apps = appEntries(in: urls)
+        if !apps.isEmpty, apps.count == urls.count {
+            var added = false
+            for app in apps { added = store.append(app) || added }
+            if added { rebuildIcons() }
+            return added
+        }
+        guard let target = iconButton(at: sender.draggingLocation),
+              let appURL = entry(for: target)?.applicationURL else { return false }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.open(urls, withApplicationAt: appURL, configuration: config) { _, error in
+            if let error { NSLog("RightSideDock: %@", error.localizedDescription) }
+        }
+        return true
+    }
+
+    private func setDropTarget(_ button: DockIconButton?) {
+        guard dropTargetButton !== button else { return }
+        dropTargetButton?.setDropHighlight(false)
+        button?.setDropHighlight(true)
+        dropTargetButton = button
+    }
+
+    private func endExternalDrag() {
+        setDropTarget(nil)
+        guard externalDragActive else { return }
+        externalDragActive = false
+        onInteractionChange?()
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        endExternalDrag()
+    }
+
+    // MARK: Internal reorder drags
+
+    private func reorderDraggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard let drag = reorderDrag, let id = drag.button.identifier?.rawValue,
               sender.draggingPasteboard.string(forType: dockReorderType) == id,
               (sender.draggingSource as? DockIconButton) === drag.button,
@@ -405,13 +550,15 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
         resetDropPreview()
+        endExternalDrag()
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        draggingUpdated(sender) == .move
+        draggingUpdated(sender) != []
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if reorderDrag == nil { return performExternalDrop(sender) }
         guard draggingUpdated(sender) == .move, let drag = reorderDrag,
               let id = drag.button.identifier?.rawValue,
               let destination = appsStackView.arrangedSubviews.firstIndex(of: drag.button) else { return false }
@@ -497,6 +644,11 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         }
         let toggle = menu.addItem(withTitle: "自动隐藏", action: #selector(toggleAutoHideFromMenu), keyEquivalent: "")
         toggle.target = self
+        // Login items need a real .app bundle (see build.sh); hide the option for the raw binary.
+        if Bundle.main.bundleIdentifier != nil {
+            let login = menu.addItem(withTitle: "登录时启动", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+            login.target = self
+        }
         menu.addItem(.separator())
         let quit = menu.addItem(withTitle: "退出 RightSideDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         quit.target = NSApp
@@ -505,6 +657,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         menu.item(withTitle: "自动隐藏")?.state = isAutoHideEnabled?() == true ? .on : .off
+        menu.item(withTitle: "登录时启动")?.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menuIsTracking = true
         onInteractionChange?()
     }
@@ -515,6 +668,22 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleAutoHideFromMenu() { toggleAutoHide?() }
+
+    @objc private func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
+        } catch {
+            NSLog("RightSideDock: login item: %@", error.localizedDescription)
+        }
+        if service.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        }
+    }
 
     @objc private func removeApp(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
@@ -606,6 +775,11 @@ private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
+/// Decorative view that never intercepts clicks or right-clicks.
+private final class PassthroughView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 struct DockEntry: Codable {
     let bundleID: String
     var path: String? = nil
@@ -634,6 +808,11 @@ final class DockStore {
     static let defaults: UserDefaults = {
         if let suite = ProcessInfo.processInfo.environment["RIGHT_SIDE_DOCK_DEFAULTS_SUITE"],
            let defaults = UserDefaults(suiteName: suite) { return defaults }
+        // The raw binary's standard domain is "RightSideDock". Pin the .app bundle to the
+        // same domain so both builds share the saved dock list and settings.
+        if Bundle.main.bundleIdentifier != nil, let shared = UserDefaults(suiteName: "RightSideDock") {
+            return shared
+        }
         return .standard
     }()
 
