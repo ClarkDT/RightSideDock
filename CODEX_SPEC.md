@@ -1,0 +1,48 @@
+# RightSideDock — Codex Implementation & Iteration Spec
+
+## 1. Goal & Engineering Constraints
+- Build a native macOS right-side secondary Dock using **AppKit** (`Cocoa`) in a **single-file `main.swift`** compiled directly via `swiftc` (`swiftc main.swift -o RightSideDock`).
+- Do **not** convert into a complex multi-file `.xcodeproj` or mix SwiftUI unless explicitly asked; keep compile/run fast and self-contained.
+- Keep `NSApp.setActivationPolicy(.accessory)` so it stays out of the standard Dock and App Switcher, and keep the floating panel non-activating (`canBecomeKey = false`, `canBecomeMain = false` on the Dock panel itself) so clicking an app icon does not steal focus awkwardly or break workflow rhythm.
+
+## 2. Locked Visual & Layout Contract (Stage A Baseline)
+- **Positioning**: Anchored to the right edge of `NSScreen.main?.visibleFrame` with a **16pt** right breathing margin (`rightMargin = 16`), vertically centered (`midY`), visual Dock width **60pt**, plus outer shadow padding (`14pt`) so shadows are not clipped.
+- **Material & Corners**:
+  - Outer container handles soft drop shadow (`shadowOpacity ~ 0.28`, `shadowRadius ~ 12`) without `masksToBounds`.
+  - Inner `NSVisualEffectView` uses `.behindWindow` blending, `.hudWindow` material, `.active` state, **20pt** `cornerRadius`, `masksToBounds = true`, and subtle `0.5pt` light border (`white.withAlphaComponent(0.22)`).
+- **Minimalist Controls**:
+  - Vertical stack of app icon buttons (`40x40pt` hit area, `38x38pt` icon), subtle horizontal separator, and a compact low-contrast `⋯` (`ellipsis`) trigger button at the bottom (`24x20pt`, muted default alpha, brightens on hover, no heavy circular "+" button).
+- **Known Pitfalls Fixed in Stage A**:
+  - `CALayer` does **not** have `.animator()`; animate `layer.transform` or use `CABasicAnimation` / `NSAnimationContext` properly.
+  - Ensure `appsStackView` has explicit vertical hugging/compression priorities (`required`) and `layoutSubtreeIfNeeded()` runs before reading `fittingSize.height`, otherwise the panel can stretch vertically or clip/shift icons.
+
+## 3. Stage B Deliverables (Next Milestone)
+Implement the functional layer cleanly on top of the verified visual shell:
+
+1. **App Search & Add Popover (`NSPopover`)**:
+   - Clicking `⋯` opens a lightweight `NSPopover` anchored to the left (`minX`) of `moreButton`.
+   - Include a live search field (`NSSearchField`) and a scrollable list/table of installed `.app` bundles scanned from `/Applications`, `/System/Applications` (where applicable), and `~/Applications` (deduplicated by bundle identifier).
+   - Selecting an app appends it to the Dock (avoiding duplicates) and persists the list.
+
+2. **Persistence (`UserDefaults`)**:
+   - Persist ordered array of app bundle identifiers (and fallback paths if needed) in `UserDefaults.standard`.
+   - Provide a sensible default list on first launch if no saved list exists yet.
+   - Support removing an app from the Dock (e.g., right-click context menu on an icon -> "从副 Dock 移除").
+
+3. **Auto-Hide & Interaction-State Machine**:
+   - Support toggling Auto-Hide cleanly (e.g., via right-click context menu on the Dock / status icon or preference key stored in `UserDefaults`).
+   - When Auto-Hide is enabled, slide/position near the right edge when idle and reveal smoothly when the pointer enters the right-edge trigger zone or Dock frame.
+   - **Critical interaction locks (prevent premature hiding)**:
+     - `isPopoverOpen` (true while the `⋯` search popover or context menu is open)
+     - `isDragActive` (true during active drag operations, e.g. dragging files/apps or rearranging)
+     - `isPointerInsideDockOrHotZone` (true while cursor is over the Dock, buffer margin, or right-edge trigger strip)
+   - Only collapse when Auto-Hide is ON and none of the hold/lock conditions are active.
+
+## 4. Verification Checklist After Editing
+1. Run `swiftc ~/Desktop/RightSideDock/main.swift -o ~/Desktop/RightSideDock/RightSideDock` and confirm zero compiler errors.
+2. Kill any running `RightSideDock` instance (`killall RightSideDock 2>/dev/null || true`) and launch the new binary.
+3. Verify:
+   - Panel stays at 20pt corner radius and 16pt right margin without vertical stretching.
+   - Clicking `⋯` opens the search popover cleanly to the left without distorting the Dock layout.
+   - Adding/removing apps persists across restarts.
+   - Auto-hide does not trigger while the popover is open, mouse is inside/near the Dock, or a drag state is active.
