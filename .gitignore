@@ -1,4 +1,5 @@
 RightSideDock
 *.app/
+*.zip
 AppIcon.icns
 .DS_Store

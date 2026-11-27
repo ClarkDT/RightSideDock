@@ -32,6 +32,7 @@
 > - 右键菜单新增「退出 RightSideDock」。
 > - 正在运行的应用在图标右侧显示小白点；可从 Finder 拖入 `.app` 添加，或把文件拖到图标上用该应用打开。
 > - 新增 `build.sh`：生成 `RightSideDock.app`（不显示在系统 Dock，ad-hoc 签名），`--install` 安装到 `~/Applications` 并启动；`.app` 版右键菜单提供「登录时启动」。`.app` 与裸二进制共用 `RightSideDock` 偏好域，已有的应用列表不会丢。
+> - **v1.0.0 更新（Stage D–G）**：源码按模块拆分至 `Sources/*.swift`（兼容旧版 `DockEntries` 与 `DockAutoHide` 配置无缝升级）；新增拖出移除动画、自适应低功耗监听、专属图标、运行中应用管理菜单、再次点击隐藏、全局热键（默认 `⌃⌥D`）、固定文件夹/网址/分隔线、图形化「设置…」窗口、JSON 配置导入导出，以及 `README.md` / `CHANGELOG.md` / `./build.sh --release` 发行包构建。
 > - 下方「文件指纹」为 2026-11-24 旧快照，已过时，以 Git 提交为准。
 
 - 单文件 Swift/AppKit，编译命令为 `swiftc main.swift -o RightSideDock`。

@@ -1,0 +1,320 @@
+import Cocoa
+import Carbon.HIToolbox
+
+enum DockEdge: String, Codable, CaseIterable {
+    case right
+    case left
+
+    var title: String {
+        switch self {
+        case .right: return "屏幕右侧"
+        case .left: return "屏幕左侧"
+        }
+    }
+}
+
+enum DockVerticalAlignment: String, Codable, CaseIterable {
+    case top
+    case center
+    case bottom
+
+    var title: String {
+        switch self {
+        case .top: return "偏上"
+        case .center: return "垂直居中"
+        case .bottom: return "偏下"
+        }
+    }
+}
+
+enum DockScreenMode: Codable, Equatable {
+    case primary
+    case mouse
+    case specific(displayID: UInt32, name: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, displayID, name
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try c.decode(String.self, forKey: .type)
+        switch type {
+        case "mouse":
+            self = .mouse
+        case "specific":
+            let id = try c.decode(UInt32.self, forKey: .displayID)
+            let name = try c.decodeIfPresent(String.self, forKey: .name) ?? "显示器"
+            self = .specific(displayID: id, name: name)
+        default:
+            self = .primary
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .primary:
+            try c.encode("primary", forKey: .type)
+        case .mouse:
+            try c.encode("mouse", forKey: .type)
+        case let .specific(displayID, name):
+            try c.encode("specific", forKey: .type)
+            try c.encode(displayID, forKey: .displayID)
+            try c.encode(name, forKey: .name)
+        }
+    }
+}
+
+/// Carbon-compatible global shortcut binding (requires at least one modifier key).
+struct HotkeyBinding: Codable, Equatable {
+    var keyCode: UInt32
+    /// Carbon modifier mask (`cmdKey`, `optionKey`, `controlKey`, `shiftKey`).
+    var carbonModifiers: UInt32
+
+    /// Default non-conflicting shortcut: Control + Option + D (`⌃⌥D`).
+    static let defaultToggle = HotkeyBinding(
+        keyCode: UInt32(kVK_ANSI_D),
+        carbonModifiers: UInt32(controlKey | optionKey)
+    )
+
+    static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
+        var mask: UInt32 = 0
+        if flags.contains(.control) { mask |= UInt32(controlKey) }
+        if flags.contains(.option) { mask |= UInt32(optionKey) }
+        if flags.contains(.shift) { mask |= UInt32(shiftKey) }
+        if flags.contains(.command) { mask |= UInt32(cmdKey) }
+        return mask
+    }
+
+    var displayString: String {
+        var parts = ""
+        if (carbonModifiers & UInt32(controlKey)) != 0 { parts += "⌃" }
+        if (carbonModifiers & UInt32(optionKey)) != 0 { parts += "⌥" }
+        if (carbonModifiers & UInt32(shiftKey)) != 0 { parts += "⇧" }
+        if (carbonModifiers & UInt32(cmdKey)) != 0 { parts += "⌘" }
+        parts += Self.keyName(for: keyCode)
+        return parts
+    }
+
+    static func keyName(for keyCode: UInt32) -> String {
+        switch Int(keyCode) {
+        case kVK_ANSI_A: return "A"
+        case kVK_ANSI_B: return "B"
+        case kVK_ANSI_C: return "C"
+        case kVK_ANSI_D: return "D"
+        case kVK_ANSI_E: return "E"
+        case kVK_ANSI_F: return "F"
+        case kVK_ANSI_G: return "G"
+        case kVK_ANSI_H: return "H"
+        case kVK_ANSI_I: return "I"
+        case kVK_ANSI_J: return "J"
+        case kVK_ANSI_K: return "K"
+        case kVK_ANSI_L: return "L"
+        case kVK_ANSI_M: return "M"
+        case kVK_ANSI_N: return "N"
+        case kVK_ANSI_O: return "O"
+        case kVK_ANSI_P: return "P"
+        case kVK_ANSI_Q: return "Q"
+        case kVK_ANSI_R: return "R"
+        case kVK_ANSI_S: return "S"
+        case kVK_ANSI_T: return "T"
+        case kVK_ANSI_U: return "U"
+        case kVK_ANSI_V: return "V"
+        case kVK_ANSI_W: return "W"
+        case kVK_ANSI_X: return "X"
+        case kVK_ANSI_Y: return "Y"
+        case kVK_ANSI_Z: return "Z"
+        case kVK_ANSI_0: return "0"
+        case kVK_ANSI_1: return "1"
+        case kVK_ANSI_2: return "2"
+        case kVK_ANSI_3: return "3"
+        case kVK_ANSI_4: return "4"
+        case kVK_ANSI_5: return "5"
+        case kVK_ANSI_6: return "6"
+        case kVK_ANSI_7: return "7"
+        case kVK_ANSI_8: return "8"
+        case kVK_ANSI_9: return "9"
+        case kVK_Space: return "Space"
+        case kVK_ANSI_Grave: return "`"
+        case kVK_ANSI_Minus: return "-"
+        case kVK_ANSI_Equal: return "="
+        case kVK_ANSI_LeftBracket: return "["
+        case kVK_ANSI_RightBracket: return "]"
+        case kVK_ANSI_Backslash: return "\\"
+        case kVK_ANSI_Semicolon: return ";"
+        case kVK_ANSI_Quote: return "'"
+        case kVK_ANSI_Comma: return ","
+        case kVK_ANSI_Period: return "."
+        case kVK_ANSI_Slash: return "/"
+        case kVK_F1: return "F1"
+        case kVK_F2: return "F2"
+        case kVK_F3: return "F3"
+        case kVK_F4: return "F4"
+        case kVK_F5: return "F5"
+        case kVK_F6: return "F6"
+        case kVK_F7: return "F7"
+        case kVK_F8: return "F8"
+        case kVK_F9: return "F9"
+        case kVK_F10: return "F10"
+        case kVK_F11: return "F11"
+        case kVK_F12: return "F12"
+        default: return "Key\(keyCode)"
+        }
+    }
+}
+
+/// User-configurable appearance, positioning, auto-hide, and interaction settings.
+/// Defaults match the Stage A visual contract (38pt icon, 11pt spacing, 16pt margin, 1.22x hover).
+struct DockSettings: Codable, Equatable {
+    static let settingsKey = "DockSettings"
+    static let legacyAutoHideKey = "DockAutoHide"
+
+    var iconSize: CGFloat = 38
+    var iconSpacing: CGFloat = 11
+    var edgeMargin: CGFloat = 16
+    var hoverScale: CGFloat = 1.22
+
+    var edge: DockEdge = .right
+    var verticalAlignment: DockVerticalAlignment = .center
+    var screenMode: DockScreenMode = .primary
+
+    var autoHide: Bool = false
+    var collapseDelay: TimeInterval = 0.35
+    var animationDuration: TimeInterval = 0.18
+    var edgeTriggerWidth: CGFloat = 6
+
+    var clickActiveToHide: Bool = true
+    var hotkey: HotkeyBinding? = .defaultToggle
+
+    // MARK: Derived layout metrics
+
+    static let outerShadowPadding: CGFloat = 14
+
+    var buttonSize: CGFloat { round(iconSize + 2) }
+    var dockVisualWidth: CGFloat { max(52, round(iconSize + 22)) }
+    var panelWidth: CGFloat { dockVisualWidth + Self.outerShadowPadding * 2 }
+
+    func openFrame(visibleFrame visible: NSRect, height: CGFloat) -> NSRect {
+        let pad = Self.outerShadowPadding
+        let width = panelWidth
+        let visualWidth = dockVisualWidth
+
+        let x: CGFloat
+        switch edge {
+        case .right:
+            x = visible.maxX - edgeMargin - visualWidth - pad
+        case .left:
+            x = visible.minX + edgeMargin - pad
+        }
+
+        let y: CGFloat
+        let verticalBreathing = max(8, 24 - pad)
+        switch verticalAlignment {
+        case .center:
+            y = visible.midY - height / 2
+        case .top:
+            y = visible.maxY - height - verticalBreathing
+        case .bottom:
+            y = visible.minY + verticalBreathing
+        }
+
+        let clampedY = min(max(y, visible.minY - pad), max(visible.minY - pad, visible.maxY - height + pad))
+        return NSRect(x: round(x), y: round(clampedY), width: width, height: height)
+    }
+
+    func collapsedOriginX(visibleFrame visible: NSRect) -> CGFloat {
+        let pad = Self.outerShadowPadding
+        switch edge {
+        case .right:
+            return visible.maxX - pad
+        case .left:
+            return visible.minX - dockVisualWidth - pad
+        }
+    }
+
+    mutating func clamp() {
+        iconSize = min(max(round(iconSize), 28), 56)
+        iconSpacing = min(max(round(iconSpacing), 4), 18)
+        edgeMargin = min(max(round(edgeMargin), 4), 40)
+        hoverScale = min(max((hoverScale * 100).rounded() / 100, 1.0), 1.45)
+        collapseDelay = min(max((collapseDelay * 100).rounded() / 100, 0.05), 2.0)
+        animationDuration = min(max((animationDuration * 100).rounded() / 100, 0.05), 0.60)
+        edgeTriggerWidth = min(max(round(edgeTriggerWidth), 2), 24)
+        if let hk = hotkey, hk.carbonModifiers == 0 {
+            hotkey = nil
+        }
+    }
+
+    func clamped() -> DockSettings {
+        var copy = self
+        copy.clamp()
+        return copy
+    }
+
+    static func load(from defaults: UserDefaults = DockStore.defaults) -> DockSettings {
+        if let data = defaults.data(forKey: settingsKey),
+           var decoded = try? PropertyListDecoder().decode(DockSettings.self, from: data) {
+            decoded.clamp()
+            return decoded
+        }
+        var initial = DockSettings()
+        if defaults.object(forKey: legacyAutoHideKey) != nil {
+            initial.autoHide = defaults.bool(forKey: legacyAutoHideKey)
+        }
+        return initial
+    }
+
+    func save(to defaults: UserDefaults = DockStore.defaults) {
+        let normalized = clamped()
+        do {
+            let data = try PropertyListEncoder().encode(normalized)
+            defaults.set(data, forKey: Self.settingsKey)
+            // Keep legacy key synced so older builds or external inspection still see DockAutoHide.
+            defaults.set(normalized.autoHide, forKey: Self.legacyAutoHideKey)
+        } catch {
+            NSLog("RightSideDock: failed to save settings: %@", error.localizedDescription)
+        }
+    }
+}
+
+let appDefaultVersion = "1.0.0"
+
+/// Portable JSON backup containing both the pinned items and all Dock settings.
+struct DockBackup: Codable, Equatable {
+    var schemaVersion: Int = 1
+    var appVersion: String
+    var exportedAt: String
+    var entries: [DockEntry]
+    var settings: DockSettings
+
+    static func make(entries: [DockEntry], settings: DockSettings) -> DockBackup {
+        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? appDefaultVersion
+        let formatter = ISO8601DateFormatter()
+        return DockBackup(
+            schemaVersion: 1,
+            appVersion: version,
+            exportedAt: formatter.string(from: Date()),
+            entries: entries,
+            settings: settings.clamped()
+        )
+    }
+
+    func encodedJSON() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
+    }
+
+    static func decodeJSON(_ data: Data) throws -> DockBackup {
+        var backup = try JSONDecoder().decode(DockBackup.self, from: data)
+        backup.settings.clamp()
+        return backup
+    }
+}
+
+extension NSScreen {
+    var displayID: UInt32? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+}

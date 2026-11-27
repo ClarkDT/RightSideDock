@@ -1,16 +1,17 @@
 #!/bin/zsh
-# Builds RightSideDock.app (menu-bar-less accessory app) from the single main.swift.
-#   ./build.sh            -> build ./RightSideDock and ./RightSideDock.app
-#   ./build.sh --install  -> also copy to ~/Applications and launch it
+# Builds RightSideDock and RightSideDock.app from Sources/*.swift.
+#   ./build.sh            -> compile, run self-tests, and build ./RightSideDock.app
+#   ./build.sh --install  -> also copy RightSideDock.app to ~/Applications and launch it
+#   ./build.sh --release  -> also package RightSideDock-v<VERSION>-macos.zip for sharing
 # Extra swiftc flags can be passed via SWIFTC_FLAGS.
 set -euo pipefail
 cd "${0:A:h}"
 
 APP=RightSideDock.app
-VERSION=0.4.0
+VERSION="$(tr -d '[:space:]' < VERSION)"
 BUNDLE_ID=com.rightsidedock.app
 
-swiftc -O ${=SWIFTC_FLAGS:-} main.swift -o RightSideDock
+swiftc -O ${=SWIFTC_FLAGS:-} Sources/*.swift -o RightSideDock
 ./RightSideDock --self-test
 
 if [[ ! -f AppIcon.icns || tools/make_icon.swift -nt AppIcon.icns ]]; then
@@ -43,9 +44,9 @@ cat > "$APP/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# Ad-hoc signature so macOS accepts it as a login item.
+# Ad-hoc signature so macOS accepts it as a login item and bundle integrity stays valid.
 codesign --force --sign - "$APP"
-echo "Built $PWD/$APP"
+echo "Built $PWD/$APP (v${VERSION})"
 
 if [[ "${1:-}" == "--install" ]]; then
     killall RightSideDock 2>/dev/null || true
@@ -54,4 +55,10 @@ if [[ "${1:-}" == "--install" ]]; then
     cp -R "$APP" ~/Applications/
     open ~/Applications/"$APP"
     echo "Installed and launched ~/Applications/$APP"
+elif [[ "${1:-}" == "--release" ]]; then
+    ARCH="$(uname -m)"
+    ARCHIVE="RightSideDock-v${VERSION}-macos-${ARCH}.zip"
+    rm -f "$ARCHIVE"
+    ditto -c -k --norsrc --keepParent "$APP" "$ARCHIVE"
+    echo "Packaged release archive: $PWD/$ARCHIVE"
 fi

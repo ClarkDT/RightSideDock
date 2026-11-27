@@ -56,3 +56,22 @@ Implement the functional layer cleanly on top of the verified visual shell:
 - **External drops**: dropping only `.app` bundles adds them; dropping other files onto an icon opens them with that app. `externalDragActive` keeps the dock expanded during the drag.
 - **Packaging**: `./build.sh` builds `RightSideDock.app` (`LSUIElement`, ad-hoc signed, bundle ID `com.rightsidedock.app`); `./build.sh --install` copies it to `~/Applications` and launches it. The bundle reads/writes the same `RightSideDock` defaults domain as the raw binary.
 - In sandboxed environments, compile with `SWIFTC_FLAGS="-module-cache-path /tmp/rsd-mc" ./build.sh`.
+
+## 6. Stage D–G (Implemented 2026-11-28, v1.0.0)
+- **Modular layout**: split single-file `main.swift` into focused AppKit modules under `Sources/*.swift` compiled directly via `swiftc -O Sources/*.swift -o RightSideDock` in `./build.sh` (still zero Xcode project or third-party dependencies). Single version source in `VERSION`.
+- **Stage D (Polish & Stability)**:
+  - Dragging any item >24pt outside the Dock panel removes it with a `PoofEffect` animation.
+  - Adaptive pointer tracking: 0 Hz when auto-hide is off (and screen mode is not `.mouse`); `NSEvent` mouse monitors + 30 Hz near-edge / 4 Hz idle fallback when active.
+  - `DirectoryWatcher` monitors `/Applications` and `~/Applications` so uninstalled/reinstalled items update automatically.
+  - Running indicator dots animate alongside icons during drag-reorder.
+  - Vector-rendered `AppIcon.icns` generated via `tools/make_icon.swift` and bundled into `RightSideDock.app`.
+- **Stage E (Productivity)**:
+  - Running app context menu: 显示 / 隐藏 / 置于前台 / 退出 / 强制退出（含确认） / 在 Finder 中显示.
+  - Click-active-app-to-hide (`clickActiveToHide`, default `true`).
+  - Carbon global hotkey (`HotKeyManager`, default `⌃⌥D`, customizable or clearable without Accessibility permission).
+  - Pinned folders (`FolderPopoverController` hierarchical browser), pinned web URLs, and draggable grouping dividers.
+- **Stage F (Preferences & Backup)**:
+  - Native AppKit Preferences window (`PreferencesWindowController`) controlling icon size, spacing, margin, hover scale, left/right edge, top/center/bottom alignment, primary/mouse/specific display, auto-hide timing, hotkey recording, and JSON backup import/export (`DockBackup`).
+  - Lossless migration of legacy v1 `DockEntries` (`{ bundleID, path }`) and `DockAutoHide` preferences.
+- **Stage G (Open-Source Release)**:
+  - Added `README.md`, `CHANGELOG.md`, `LICENSE` (MIT), `VERSION`, and `./build.sh --release` (`.zip` archive packaging).
