@@ -8,6 +8,8 @@ final class DockIconButton: NSButton, NSDraggingSource {
     private var trackingArea: NSTrackingArea?
     private let hoverScale: CGFloat = 1.22
     private var isDragging = false
+    /// Alpha used when not dragging (dimmed for apps that can no longer be found).
+    var restingAlpha: CGFloat = 1 { didSet { if !isDragging { alphaValue = restingAlpha } } }
     var onDragStateChange: ((DockIconButton, Bool) -> Void)?
 
     override init(frame frameRect: NSRect) {
@@ -341,9 +343,10 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             button.image = icon
             button.isBordered = false
             button.identifier = NSUserInterfaceItemIdentifier(entry.bundleID)
-            let name = url.map { FileManager.default.displayName(atPath: $0.path) } ?? entry.bundleID
-            button.toolTip = name
+            let name = entry.displayName
+            button.toolTip = url == nil ? "\(name)（未找到应用）" : name
             button.setAccessibilityLabel(name)
+            button.restingAlpha = url == nil ? 0.4 : 1
             button.target = self
             button.action = #selector(launchApp(_:))
             button.onDragStateChange = { [weak self] button, active in
@@ -367,7 +370,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             button.alphaValue = 0
         } else {
             resetDropPreview()
-            button.alphaValue = 1
+            button.alphaValue = button.restingAlpha
             reorderDrag = nil
         }
         onInteractionChange?()
@@ -494,6 +497,9 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         }
         let toggle = menu.addItem(withTitle: "自动隐藏", action: #selector(toggleAutoHideFromMenu), keyEquivalent: "")
         toggle.target = self
+        menu.addItem(.separator())
+        let quit = menu.addItem(withTitle: "退出 RightSideDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        quit.target = NSApp
         return menu
     }
 
@@ -518,8 +524,9 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     @objc private func launchApp(_ sender: NSButton) {
         guard let id = sender.identifier?.rawValue,
-              let url = store.entries.first(where: { $0.bundleID == id })?.applicationURL else {
-            NSSound.beep()
+              let entry = store.entries.first(where: { $0.bundleID == id }) else { return }
+        guard let url = entry.applicationURL else {
+            offerRemovalOfMissingApp(entry)
             return
         }
         let config = NSWorkspace.OpenConfiguration()
@@ -528,6 +535,43 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             if let error { NSLog("RightSideDock: %@", error.localizedDescription) }
         }
     }
+
+    private func offerRemovalOfMissingApp(_ entry: DockEntry) {
+        let previous = activateForInput()
+        menuIsTracking = true  // Keep the dock expanded while the alert is up.
+        onInteractionChange?()
+        let alert = NSAlert()
+        alert.messageText = "找不到“\(entry.displayName)”"
+        alert.informativeText = "该应用可能已被卸载或移动。要从副 Dock 中移除它吗？"
+        alert.addButton(withTitle: "移除")
+        alert.addButton(withTitle: "保留")
+        let response = alert.runModal()
+        menuIsTracking = false
+        if response == .alertFirstButtonReturn {
+            store.remove(entry.bundleID)
+            rebuildIcons()
+        } else {
+            rebuildIcons()  // Re-check: the app may have reappeared.
+        }
+        restoreFocus(to: previous)
+        onInteractionChange?()
+    }
+
+    /// The dock is a non-activating accessory app; text input and alerts need the
+    /// app to be active. Returns the app that was frontmost so focus can be handed back.
+    private func activateForInput() -> NSRunningApplication? {
+        let front = NSWorkspace.shared.frontmostApplication
+        let previous = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
+        NSApp.activate()
+        return previous
+    }
+
+    private func restoreFocus(to app: NSRunningApplication?) {
+        guard NSApp.isActive, let app, !app.isTerminated else { return }
+        app.activate()
+    }
+
+    private var appActiveBeforePopover: NSRunningApplication?
 
     @objc private func handleMoreClick() {
         if popover.isShown {
@@ -540,6 +584,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             self.rebuildIcons()
         }
         popover.contentViewController = picker
+        appActiveBeforePopover = activateForInput()
         popover.show(relativeTo: moreButton.bounds, of: moreButton, preferredEdge: .minX)
         onInteractionChange?()
         picker.scan()
@@ -551,6 +596,8 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         popover.contentViewController = nil
+        restoreFocus(to: appActiveBeforePopover)
+        appActiveBeforePopover = nil
         onInteractionChange?()
     }
 }
@@ -569,6 +616,17 @@ struct DockEntry: Codable {
         guard let path else { return nil }
         let url = URL(fileURLWithPath: path, isDirectory: true)
         return Bundle(url: url)?.bundleIdentifier == bundleID ? url : nil
+    }
+
+    var displayName: String {
+        if let url = applicationURL {
+            let name = FileManager.default.displayName(atPath: url.path)
+            return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+        }
+        if let path {
+            return URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        }
+        return bundleID
     }
 }
 
@@ -863,7 +921,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func positionPanel() {
-        guard let screen = NSScreen.main, let panel, let dock else { return }
+        // NSScreen.main follows the key window; the dock should stay on the primary
+        // (menu bar) display instead of jumping between screens.
+        guard let screen = NSScreen.screens.first ?? NSScreen.main, let panel, let dock else { return }
         dockScreen = screen
         let height = dock.panelHeight(maximum: screen.visibleFrame.height)
         var frame = openFrame(on: screen, height: height)

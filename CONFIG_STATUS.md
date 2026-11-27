@@ -25,7 +25,14 @@
 
 ## 当前源码
 
-- 单文件 Swift/AppKit，编译命令为 `swiftc main.swift -o RightSideDock`。项目目录当前未初始化 Git。
+> 2026-11-28 更新：项目已初始化 Git（编译产物 `RightSideDock` 已加入 `.gitignore`）。本次新增：
+> - 打开 `⋯` 搜索弹窗时临时激活本应用，确保搜索框可输入；弹窗关闭后把焦点交还给原前台应用。
+> - Dock 固定在主显示器（菜单栏所在屏），不再随 `NSScreen.main` 在多屏间跳动。
+> - 找不到的应用以半透明图标显示，点击后弹窗询问是否移除。
+> - 右键菜单新增「退出 RightSideDock」。
+> - 下方「文件指纹」为 2026-11-24 旧快照，已过时，以 Git 提交为准。
+
+- 单文件 Swift/AppKit，编译命令为 `swiftc main.swift -o RightSideDock`。
 - 副 Dock 位于主屏幕可见区域右侧，垂直居中。可视宽度 60 pt，右边距 16 pt，圆角 20 pt，使用 `.hudWindow` 材质。
 - 底部 `⋯` 可搜索并添加应用，图标右键菜单可移除应用或切换自动隐藏。搜索扫描 `/Applications`、`/System/Applications` 和 `~/Applications`。
 - 自动隐藏开启时，指针移出感应区后延迟 0.35 秒收起，动画时长 0.18 秒。屏幕右侧边缘可唤出，弹窗或菜单打开时会保持展开。
