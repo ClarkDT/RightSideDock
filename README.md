@@ -1,6 +1,6 @@
 # RightSideDock
 
-**[简体中文](#中文介绍) · [English](#english-documentation)**
+**[官网 · Website](https://clarkdt.github.io/RightSideDock/) · [简体中文](#中文介绍) · [English](#english-documentation)**
 
 ![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-blue)
 ![Architecture](https://img.shields.io/badge/arch-Apple%20Silicon%20%7C%20Intel-success)

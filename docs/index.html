@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RightSideDock — macOS 侧边副 Dock</title>
+  <meta name="description" content="AI 时代给 macOS 底部主 Dock 减负的第二条侧边副 Dock。纯原生 AppKit，零第三方依赖，支持聚焦搜索与主 Dock 拖入、边缘自动隐藏与六大停靠位。">
+  <link rel="icon" type="image/png" href="assets/app-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <img class="brand-icon" src="assets/app-icon.png" alt="RightSideDock">
+        <span>RightSideDock</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#features">
+          <span class="lang-zh">功能</span>
+          <span class="lang-en">Features</span>
+        </a>
+        <a href="#install">
+          <span class="lang-zh">安装</span>
+          <span class="lang-en">Install</span>
+        </a>
+        <a href="#support">
+          <span class="lang-zh">支持与联系</span>
+          <span class="lang-en">Support</span>
+        </a>
+        <a href="https://github.com/ClarkDT/RightSideDock" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="langToggle" class="lang-btn" type="button" aria-label="Switch Language">
+          <span class="lang-zh">English</span>
+          <span class="lang-en">中文</span>
+        </button>
+        <a class="btn-primary btn-sm" href="https://github.com/ClarkDT/RightSideDock/releases/download/v1.3.0/RightSideDock-v1.3.0-macos-arm64.zip">
+          <span class="lang-zh">下载 v1.3.0</span>
+          <span class="lang-en">Download v1.3.0</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <div class="hero-top">
+          <h1 class="hero-title">
+            <span class="lang-zh">给主 Dock 减负的第二条侧边栏</span>
+            <span class="lang-en">A second Dock for the AI era</span>
+          </h1>
+          <p class="hero-subtitle">
+            <span class="lang-zh">AI 时代工具太多，底部主 Dock 早已不堪重负。把常用软件与文件夹拆分到屏幕侧边，随时隐藏、随叫随到。</span>
+            <span class="lang-en">Split your everyday AI tools, apps, and folders off the crowded macOS bottom Dock—hidden until you need them.</span>
+          </p>
+          <div class="hero-cta">
+            <a class="btn-primary" href="https://github.com/ClarkDT/RightSideDock/releases/download/v1.3.0/RightSideDock-v1.3.0-macos-arm64.zip">
+              <span class="lang-zh">下载 macOS 版 (v1.3.0)</span>
+              <span class="lang-en">Download for macOS (v1.3.0)</span>
+            </a>
+            <a class="btn-secondary" href="https://github.com/ClarkDT/RightSideDock" target="_blank" rel="noopener">
+              <span class="lang-zh">查看 GitHub 开源仓库</span>
+              <span class="lang-en">View on GitHub</span>
+            </a>
+          </div>
+          <p class="hero-req">
+            <span class="lang-zh">支持 macOS 13 Ventura 及以上版本，MIT 开源免费，纯原生 AppKit 构建</span>
+            <span class="lang-en">macOS 13 Ventura or later, MIT open-source, pure native AppKit</span>
+          </p>
+        </div>
+
+        <div class="hero-stage">
+          <div class="stage-toolbar">
+            <div class="segmented" role="group" aria-label="Appearance preview">
+              <button class="seg-btn" type="button" data-shot="light" aria-pressed="true">
+                <span class="lang-zh">浅色模式</span>
+                <span class="lang-en">Light Mode</span>
+              </button>
+              <button class="seg-btn" type="button" data-shot="dark" aria-pressed="false">
+                <span class="lang-zh">深色模式</span>
+                <span class="lang-en">Dark Mode</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="shot-frame">
+            <img id="heroShotLight" src="screenshots/real-light-desktop.jpg" alt="RightSideDock running on macOS Light Mode desktop">
+            <img id="heroShotDark" class="shot-hidden" src="screenshots/real-dark-desktop.jpg" alt="RightSideDock running on macOS Dark Mode desktop">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="popovers-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="popovers-heading" class="section-title">
+            <span class="lang-zh">随手拖入，即时检索与浏览</span>
+            <span class="lang-en">Drag in anything, browse on demand</span>
+          </h2>
+          <p class="section-lead">
+            <span class="lang-zh">无论是从聚焦搜索、主 Dock 直接拖入应用，还是在侧边直接展开常用项目文件夹，一切都在手边完成。</span>
+            <span class="lang-en">Pull apps straight from Spotlight or the main Dock, or expand pinned project folders right from the screen edge.</span>
+          </p>
+        </div>
+
+        <div class="media-grid">
+          <figure class="media-item">
+            <div class="shot-frame">
+              <img src="screenshots/real-app-picker.jpg" alt="RightSideDock App Picker search popover" loading="lazy">
+            </div>
+            <figcaption class="media-caption">
+              <h3>
+                <span class="lang-zh">底部搜索与连续拖拽上栏</span>
+                <span class="lang-en">Instant app search &amp; drag-to-pin</span>
+              </h3>
+              <p>
+                <span class="lang-zh">支持中文、英文与拼音实时检索，点击或直接把多个应用拖到副 Dock 指定槽位。</span>
+                <span class="lang-en">Search by English, Chinese, or Pinyin—click or drag multiple apps directly onto Dock slots.</span>
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="media-item">
+            <div class="shot-frame">
+              <img src="screenshots/real-folder-popover.jpg" alt="RightSideDock Folder Browser popover" loading="lazy">
+            </div>
+            <figcaption class="media-caption">
+              <h3>
+                <span class="lang-zh">固定文件夹直接展开浏览</span>
+                <span class="lang-en">Pinned folders at a glance</span>
+              </h3>
+              <p>
+                <span class="lang-zh">点击文件夹弹出轻量目录气泡，默认按内容自动切换列表或缩略图网格视图。</span>
+                <span class="lang-en">Click any pinned folder to browse subdirectories in List or QuickLook Grid view.</span>
+              </p>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section" aria-labelledby="features-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="features-heading" class="section-title">
+            <span class="lang-zh">功能一览</span>
+            <span class="lang-en">Features</span>
+          </h2>
+        </div>
+
+        <ul class="feature-grid">
+          <li class="feature-item">
+            <h3>
+              <span class="lang-zh">随手拖入</span>
+              <span class="lang-en">Drag &amp; drop from anywhere</span>
+            </h3>
+            <p>
+              <span class="lang-zh">可直接从聚焦搜索（Spotlight ⌘Space）、系统主 Dock（保留原图标）、Finder 或浏览器把应用、文件夹和网址拖进副 Dock；也能把文件拖到图标上打开，或把图标拖出栏外移除。</span>
+              <span class="lang-en">Drag apps straight from Spotlight (⌘Space), the macOS main Dock (keeps the original icon), or Finder; drop folders and URLs to pin, drop files onto icons to open, or drag icons out to remove.</span>
+            </p>
+          </li>
+          <li class="feature-item">
+            <h3>
+              <span class="lang-zh">随叫随到</span>
+              <span class="lang-en">Hide &amp; summon anytime</span>
+            </h3>
+            <p>
+              <span class="lang-zh">支持边缘自动隐藏或 ⌃⌥D 一键收起与唤出，平时不占桌面，点击或悬停不抢前台窗口焦点。</span>
+              <span class="lang-en">Edge auto-hide or a quick ⌃⌥D shortcut keeps it tucked away until you need it—without stealing focus.</span>
+            </p>
+          </li>
+          <li class="feature-item">
+            <h3>
+              <span class="lang-zh">六大停靠位</span>
+              <span class="lang-en">6 snap positions</span>
+            </h3>
+            <p>
+              <span class="lang-zh">按住顶部横条自由拖动，松手即可吸附到屏幕左/右侧的偏上、居中或偏下，支持多显示器。</span>
+              <span class="lang-en">Grab the top handle to drag and snap onto Left or Right—Top, Center, or Bottom—across any monitor.</span>
+            </p>
+          </li>
+          <li class="feature-item">
+            <h3>
+              <span class="lang-zh">置顶常驻区</span>
+              <span class="lang-en">Pinned top section</span>
+            </h3>
+            <p>
+              <span class="lang-zh">右键可将最常用的软件固定在最上方独立区域，上下滚动下方列表时始终静止清晰。</span>
+              <span class="lang-en">Right-click any item to anchor it in a stationary header while the rest of the list scrolls smoothly underneath.</span>
+            </p>
+          </li>
+          <li class="feature-item">
+            <h3>
+              <span class="lang-zh">轻量原生</span>
+              <span class="lang-en">Native &amp; lightweight</span>
+            </h3>
+            <p>
+              <span class="lang-zh">纯 Swift 与 AppKit 编写，零第三方依赖，不占用系统主 Dock 与 ⌘Tab 切换器，静止零轮询。</span>
+              <span class="lang-en">Pure Swift and AppKit, zero dependencies, invisible to ⌘Tab, and zero idle CPU polling.</span>
+            </p>
+          </li>
+          <li class="feature-item">
+            <h3>
+              <span class="lang-zh">自由配置与备份</span>
+              <span class="lang-en">Customizable &amp; portable</span>
+            </h3>
+            <p>
+              <span class="lang-zh">可调节图标大小、间距、边距、悬停放大与快捷键，支持 JSON 导入导出备份；目前支持中文与英文。</span>
+              <span class="lang-en">Tune icon size, spacing, margin, magnification, and shortcuts with JSON export/import. Supports Chinese &amp; English.</span>
+            </p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="install" class="section" aria-labelledby="install-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="install-heading" class="section-title">
+            <span class="lang-zh">清晰直观的设置与极简安装</span>
+            <span class="lang-en">Clean settings, simple installation</span>
+          </h2>
+          <p class="section-lead">
+            <span class="lang-zh">下载压缩包开箱即用，也可以直接从源码一行命令本地编译安装。</span>
+            <span class="lang-en">Download the ready-to-run release archive, or compile locally from source in one command.</span>
+          </p>
+        </div>
+
+        <div class="media-grid">
+          <figure class="media-item">
+            <div class="shot-frame">
+              <img src="screenshots/light-mode.png" alt="RightSideDock Settings in Light Mode" loading="lazy">
+            </div>
+          </figure>
+          <figure class="media-item">
+            <div class="shot-frame">
+              <img src="screenshots/dark-mode.png" alt="RightSideDock Settings in Dark Mode" loading="lazy">
+            </div>
+          </figure>
+        </div>
+
+        <div class="install-grid">
+          <div class="install-panel">
+            <h3>
+              <span class="lang-zh">方式一：直接下载安装包</span>
+              <span class="lang-en">Option 1: Direct Download</span>
+            </h3>
+            <p>
+              <span class="lang-zh">解压后将 RightSideDock.app 放入 /Applications 或 ~/Applications。因采用开源本地签名，首次打开若遇系统安全提示，在终端执行一次即可：</span>
+              <span class="lang-en">Unzip and move RightSideDock.app into /Applications or ~/Applications. Because releases are ad-hoc signed, clear the quarantine attribute once if macOS prompts:</span>
+            </p>
+            <a class="btn-primary btn-sm" href="https://github.com/ClarkDT/RightSideDock/releases/download/v1.3.0/RightSideDock-v1.3.0-macos-arm64.zip">
+              <span class="lang-zh">下载 RightSideDock v1.3.0 (.zip)</span>
+              <span class="lang-en">Download RightSideDock v1.3.0 (.zip)</span>
+            </a>
+            <div class="code-block">
+              <button class="copy-btn" type="button" data-copy="xattr -cr /Applications/RightSideDock.app&#10;open /Applications/RightSideDock.app">
+                <span class="lang-zh">复制</span>
+                <span class="lang-en">Copy</span>
+              </button>
+              <pre><code>xattr -cr /Applications/RightSideDock.app
+open /Applications/RightSideDock.app</code></pre>
+            </div>
+          </div>
+
+          <div class="install-panel">
+            <h3>
+              <span class="lang-zh">方式二：从源码本地编译安装</span>
+              <span class="lang-en">Option 2: Build from Source</span>
+            </h3>
+            <p>
+              <span class="lang-zh">需要 Xcode Command Line Tools。脚本会自动编译、运行内置自动化自测并安装到 ~/Applications 启动：</span>
+              <span class="lang-en">Requires Xcode Command Line Tools. Compiles natively, runs the built-in self-test suite, installs to ~/Applications, and launches:</span>
+            </p>
+            <div class="code-block">
+              <button class="copy-btn" type="button" data-copy="git clone https://github.com/ClarkDT/RightSideDock.git&#10;cd RightSideDock&#10;./build.sh --install">
+                <span class="lang-zh">复制</span>
+                <span class="lang-en">Copy</span>
+              </button>
+              <pre><code>git clone https://github.com/ClarkDT/RightSideDock.git
+cd RightSideDock
+./build.sh --install</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="support" class="section" aria-labelledby="support-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="support-heading" class="section-title">
+            <span class="lang-zh">支持与联系</span>
+            <span class="lang-en">Support &amp; Contact</span>
+          </h2>
+          <p class="section-lead">
+            <span class="lang-zh">RightSideDock 免费开源、无广告、零遥测。如果它帮到了你，欢迎给项目点颗 Star，或请作者喝杯咖啡。</span>
+            <span class="lang-en">RightSideDock is free, open-source, and completely local. Star the repo or buy the developer a coffee if it helps your workflow.</span>
+          </p>
+        </div>
+
+        <div class="support-layout">
+          <div class="qr-grid">
+            <div class="qr-box">
+              <img src="assets/sponsor-wechat.jpg" alt="WeChat Pay Reward QR Code" loading="lazy">
+              <div class="qr-label">
+                <span class="lang-zh">微信赞赏</span>
+                <span class="lang-en">WeChat Pay</span>
+              </div>
+            </div>
+            <div class="qr-box">
+              <img src="assets/sponsor-alipay.png" alt="Alipay QR Code" loading="lazy">
+              <div class="qr-label">
+                <span class="lang-zh">支付宝</span>
+                <span class="lang-en">Alipay</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="contact-panel">
+            <h3>
+              <span class="lang-zh">反馈与其它渠道</span>
+              <span class="lang-en">Feedback &amp; Links</span>
+            </h3>
+            <p>
+              <span class="lang-zh">有任何使用建议、Bug 反馈或功能想法，欢迎直接发邮件或在 GitHub 提 Issue。</span>
+              <span class="lang-en">Questions, bug reports, or feature ideas? Reach out by email or open an issue on GitHub.</span>
+            </p>
+            <ul class="contact-list">
+              <li>
+                <span class="contact-key">Email</span>
+                <a href="mailto:tangzengchen@gmail.com">tangzengchen@gmail.com</a>
+              </li>
+              <li>
+                <span class="contact-key">GitHub</span>
+                <a href="https://github.com/ClarkDT/RightSideDock" target="_blank" rel="noopener">github.com/ClarkDT/RightSideDock</a>
+              </li>
+              <li>
+                <span class="contact-key">Ko-fi (International)</span>
+                <a href="https://ko-fi.com/clarktang" target="_blank" rel="noopener">ko-fi.com/clarktang</a>
+                <span class="kofi-note">
+                  <span class="lang-zh">海外收款通路配置中，即将开放</span>
+                  <span class="lang-en">International payment setup in progress, coming soon</span>
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>RightSideDock v1.3.0 (MIT License)</span>
+      <div class="footer-links">
+        <a href="https://github.com/ClarkDT/RightSideDock" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/ClarkDT/RightSideDock/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/ClarkDT/RightSideDock/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="mailto:tangzengchen@gmail.com">tangzengchen@gmail.com</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
