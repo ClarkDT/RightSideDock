@@ -34,29 +34,15 @@ ChatGPT、Claude、AI 编辑器、终端、设计工具、笔记与各类高频�
 
 > 纯原生 Swift + AppKit 构建，**零第三方依赖**，后台辅助模式运行（`LSUIElement`），不占用系统主 Dock 与 `⌘Tab` 切换器。
 
-### 核心亮点
+### 功能一览
 
-- **全场景丝滑拖拽，所见即所得**
-  - **从聚焦搜索（Spotlight `⌘Space`）直接拖入**：在苹果聚焦搜索里搜到任意软件，直接拖出来松手即可固定到副 Dock 指定位置；
-  - **从系统主 Dock 直接拖入**：直接按住底部主 Dock 的应用拖到副 Dock，自动按落点槽位插入，并**完整保留主 Dock 原图标**不被移除；
-  - **拖入文件夹、应用与网址**：直接把桌面或 Finder 里的常用文件夹、`.app` 软件、浏览器地址栏链接拖进副 Dock 即可固定；也可以把任意文件拖到副 Dock 的应用图标上直接打开；
-  - **拖拽排序、换边与移除**：从 `⋯` 搜索列表直接连续拖放多个应用上栏；栏内长按上下拖拽重排；拖出栏外松手带消失动画移除；按住顶部横条拖动即可跨屏吸附到左/右任意位置。
-- **原生级通透毛玻璃质感**
-  - 采用 `NSVisualEffectView (.hudWindow)` 搭配双层光学描边（外侧微暗轮廓线 + 内侧高光折射边），自动适配浅色与深色模式。
-  - 非激活悬浮面板设计（`.nonactivatingPanel`），点击或悬停不打断当前前台窗口输入焦点。
-- **顶部常驻置顶区 + 平滑渐隐滚动区**
-  - 右键任意条目即可 **「置顶 / 取消置顶」**。置顶应用固定在顶部独立区域，上下滚动列表时始终静止清晰、不进入模糊渐隐遮罩；只有置顶分隔线下方的普通区域参与滚动与 `smoothstep` 边缘羽化渐隐。
-- **丰富的固定条目类型**
-  - **应用程序（`.app`）**：点击底部 `⋯` 实时检索（支持**中文名、英文名、全拼、拼音首字母、Bundle ID**），支持直接从搜索列表拖拽上栏连续添加，也支持从 Finder 或 **macOS 系统主 Dock 直接拖入**（拖入时自动保留主 Dock 原图标不被误删）。
-  - **智能文件夹浏览**：支持点击弹出多层级目录气泡，内置 **自动 / 列表 / 预览（3 列 QuickLook 缩略图网格）** 三种显示模式。「自动」模式会根据文件夹内图片/视频/PDF 占比与文件数量自动匹配最佳视图，也支持右键或弹窗顶部随时手动切换。
-  - **网址快捷方式 & 分组分隔线**：支持拖入浏览器链接或手动添加网址（自动绘制专属矢量图标），支持插入可拖拽的极细分组分隔线。
-- **顺手直觉的窗口与位置交互**
-  - **自由拖拽换边吸附**：按住顶部短横条或栏内空白处即可跨屏拖动，基于栏体中点实时显示半透明吸附预览，松手平滑停靠至 **左 / 右侧** 及 **偏上 / 居中 / 偏下**，支持多显示器固定或跟随鼠标屏幕。
-  - **智能窗口唤醒与隐藏**：点击已在前台的应用可快捷隐藏（类似 `⌘H`，可开关）；若目标应用窗口处于最小化状态，点击自动智能还原最小化窗口。
-  - **零空闲轮询自动隐藏 + 全局热键**：纯事件驱动 + 单次延迟定时器，静止状态 **0 CPU 轮询唤醒**；内置无需辅助功能权限的 Carbon 全局热键（默认 **`⌃⌥D`**）与顶部菜单栏快捷控制图标。
-- **个性化设置与配置备份**
-  - 现代分栏卡片式「设置」窗口，每一行可调参数均配备独立的 `↺` 单项恢复默认按钮与分栏一键重置，并支持将完整布局与设置 **导出 / 导入为 `.json` 备份文件**。
-  - 目前支持**中文**与**英文**界面。
+- **随手拖入**：可直接从 **聚焦搜索（Spotlight `⌘Space`）**、**系统主 Dock**（保留原图标）、Finder 或浏览器把应用、文件夹和网址拖进副 Dock；也能把文件拖到图标上打开，或把图标拖出栏外移除。
+- **随叫随到**：支持边缘自动隐藏或 `⌃⌥D` 一键收起/唤出，平时不占桌面，不抢前台窗口焦点。
+- **六大停靠位**：按住顶部横条拖动，即可吸附到屏幕左/右侧的偏上、居中或偏下，支持多显示器。
+- **置顶常驻区**：右键可将最常用的软件固定在顶部，不随下方列表滚动。
+- **文件夹弹窗**：点击固定的文件夹直接浏览内容，支持列表与缩略图网格预览（默认自动选择）。
+- **轻量原生**：纯 AppKit 编写，零第三方依赖，不占用主 Dock 与 `⌘Tab` 切换器。
+- **自由配置**：可调节尺寸、间距、悬停放大与快捷键，支持 JSON 导入导出备份；目前支持中文与英文。
 
 ### 系统要求
 
@@ -117,29 +103,15 @@ Between AI assistants, AI code editors, terminals, design suites, and daily util
 
 > Built with **pure native AppKit and zero external dependencies**. Runs cleanly as an `LSUIElement` accessory app—never cluttering your native Dock or `⌘Tab` switcher.
 
-### Key Features
+### Features
 
-- **Effortless Drag & Drop Everywhere**
-  - **Drag Straight from Spotlight (`⌘Space`)**: Search for any app in macOS Spotlight and drag it directly onto your side Dock slot;
-  - **Drag from the macOS Main Dock**: Pull apps directly out of the bottom Dock onto RightSideDock—your original main Dock icon stays intact;
-  - **Drag Folders, Apps, URLs & Files**: Drop folders or `.app` bundles from Finder/Desktop, drag web links from your browser, drag multiple apps continuously from the `⋯` search popover, or drop files onto any Dock app icon to open them immediately;
-  - **Drag to Reorder, Remove, or Snap**: Drag icons vertically to reorder, drag out of the Dock to remove with a poof animation, or grab the top handle to drag and snap the Dock across displays.
-- **Native Translucent Glass Aesthetics**
-  - Crafted with `NSVisualEffectView (.hudWindow)` and a dual-rim optical border (subtle outer dark keyline + inner specular highlight) that adapts seamlessly to Light and Dark Mode.
-  - Non-activating floating panel (`.nonactivatingPanel`) — hovering or clicking never steals keyboard focus from your active window until needed.
-- **Frozen Top Pinned Zone + Feathered Scroll Viewport**
-  - Right-click any item to **Pin to Top / Unpin**. Pinned items stay locked in a stationary header above a subtle hairline divider, never scrolling away or entering the fade mask, while unpinned items below scroll smoothly with 8-stop `smoothstep` optical edge feathering.
-- **Versatile Pinned Entries**
-  - **Applications (`.app`)**: Click `⋯` to search installed apps instantly (by English name, localized Chinese name, Pinyin/initials, or Bundle ID), click or drag multiple apps straight onto specific Dock slots, drag `.app` bundles from Finder, or **drag directly out of the macOS main Dock** (preserving your original main Dock icon intact).
-  - **Smart Folder Browser**: Click any pinned folder to browse subdirectories in a lightweight popover supporting **Auto / List / Grid (QuickLook Thumbnails)** modes. *Auto* mode intelligently selects Grid preview for media-rich or compact folders and List mode for large project directories.
-  - **Web URLs & Section Dividers**: Drag URLs from your browser or add custom links with auto-generated monogram icons, and organize workflows with draggable hairline dividers.
-- **Fluid Positioning & Window Management**
-  - **Drag-to-Snap Positioning**: Grab the top handle or empty space to drag the Dock across monitors; snaps smoothly to **Left / Right Edge** and **Top / Center / Bottom** alignment based on the bar's midpoint with a live translucent preview.
-  - **Smart Click-to-Hide & Unminimize**: Click the active frontmost app to hide it (`⌘H`-style, configurable), or click an app with minimized windows to automatically restore a minimized window.
-  - **Zero-Polling Auto-Hide & Global Shortcut**: Event-driven edge reveal with a one-shot timer (**0% idle CPU polling**), paired with a permission-free Carbon global shortcut (**`⌃⌥D`** by default) and a mirrored menu bar status icon.
-- **Customizable Settings & Portable Backups**
-  - Every adjustable slider, toggle, and selector features its own inline **Reset to Default (`↺`)** button alongside one-click page resets and portable **JSON Export / Import** backups.
-  - Currently supports **Chinese** and **English**.
+- **Drag & drop from anywhere**: Drag apps straight from **Spotlight (`⌘Space`)**, the **macOS main Dock** (keeps the original icon), or Finder; drop folders and URLs to pin them, drop files onto icons to open, or drag icons out to remove.
+- **Hide & summon anytime**: Edge auto-hide or a quick `⌃⌥D` shortcut keeps it out of your way until you need it—without stealing focus.
+- **6 snap positions**: Drag the top handle to dock on the Left or Right (Top, Center, or Bottom) across displays.
+- **Pinned top section**: Right-click any item to keep it anchored at the top while the rest of the list scrolls underneath.
+- **Quick folder browser**: Click a pinned folder to browse in List or QuickLook Grid view (Auto by default).
+- **Native & lightweight**: Pure AppKit, zero dependencies, invisible to `⌘Tab`.
+- **Customizable**: Tune icon size, spacing, hover magnification, and shortcuts, with JSON backup export/import. Supports Chinese & English.
 
 ### Requirements
 
@@ -209,6 +181,13 @@ RightSideDock 免费开源、无广告、零遥测。如果它让你的日常工
 
 - **Ko-fi (International)**：[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20RightSideDock-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/clarktang) (`https://ko-fi.com/clarktang`)  
   > *注：Ko-fi 海外收款通路目前正在配置处理中，即将正式开放（Note: Ko-fi international payment setup is currently in progress and will be available soon).*
+
+---
+
+## 联系与反馈 · Contact
+
+- **GitHub Issues**：https://github.com/ClarkDT/RightSideDock/issues
+- **Email**：[tangzengchen@gmail.com](mailto:tangzengchen@gmail.com)
 
 ---
 
