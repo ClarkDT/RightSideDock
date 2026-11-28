@@ -59,6 +59,19 @@ final class DockStore {
         return true
     }
 
+    /// Inserts `entry` at `index`, or moves the existing matching entry to `index` if already pinned.
+    func insertOrMove(_ entry: DockEntry, at index: Int) {
+        if entry.kind != .divider, let existingIdx = entries.firstIndex(where: { $0.id == entry.id }) {
+            entries.remove(at: existingIdx)
+            let adjusted = existingIdx < index ? index - 1 : index
+            let clamped = min(max(0, adjusted), entries.count)
+            entries.insert(entry, at: clamped)
+            save()
+            return
+        }
+        insert(entry, at: index)
+    }
+
     func remove(_ id: String) {
         entries.removeAll { $0.id == id }
         save()
@@ -104,6 +117,22 @@ struct InstalledApp {
     let entry: DockEntry
     let name: String
 
+    private static let cacheLock = NSLock()
+    private static var cachedApps: [InstalledApp]?
+
+    static var cached: [InstalledApp]? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return cachedApps
+    }
+
+    static func invalidateCache() {
+        cacheLock.lock()
+        cachedApps = nil
+        cacheLock.unlock()
+    }
+
+    @discardableResult
     static func scan() -> [InstalledApp] {
         let files = FileManager.default
         let roots = ["/Applications", "/System/Applications",
@@ -123,10 +152,14 @@ struct InstalledApp {
                 apps[id] = InstalledApp(entry: DockEntry(bundleID: id, path: url.path), name: name)
             }
         }
-        return apps.values.sorted {
+        let sorted = apps.values.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             return order == .orderedSame ? $0.entry.bundleID < $1.entry.bundleID : order == .orderedAscending
         }
+        cacheLock.lock()
+        cachedApps = sorted
+        cacheLock.unlock()
+        return sorted
     }
 }
 

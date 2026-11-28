@@ -178,6 +178,94 @@ enum SelfTest {
               "left-edge openFrame & collapsedOriginX mirror right-edge math accurately")
         check(leftOpen.maxY < mockVisible.maxY, "top alignment leaves breathing room below menu bar")
 
+        // 6. Drag-to-snap positioning math (left/right half & top/center/bottom thirds).
+        let snapLeftTop = DockSettings.snappedPosition(for: NSPoint(x: 120, y: 820), in: mockVisible)
+        check(snapLeftTop.edge == .left && snapLeftTop.alignment == .top,
+              "snappedPosition maps upper-left point to (.left, .top)")
+        let snapRightCenter = DockSettings.snappedPosition(for: NSPoint(x: 1200, y: 460), in: mockVisible)
+        check(snapRightCenter.edge == .right && snapRightCenter.alignment == .center,
+              "snappedPosition maps middle-right point to (.right, .center)")
+        let snapLeftBottom = DockSettings.snappedPosition(for: NSPoint(x: 719, y: 120), in: mockVisible)
+        check(snapLeftBottom.edge == .left && snapLeftBottom.alignment == .bottom,
+              "snappedPosition maps lower-left point near midline to (.left, .bottom)")
+        let snapRightExactMid = DockSettings.snappedPosition(for: NSPoint(x: 720, y: 460), in: mockVisible)
+        check(snapRightExactMid.edge == .right && snapRightExactMid.alignment == .center,
+              "snappedPosition maps exact horizontal midpoint to .right")
+
+        // Tall bar grabbed near its top: top of bar is at y=660 (upper third), but bar midpoint is y=460 (.center).
+        let centeredTallBar = NSRect(x: 40, y: 260, width: 88, height: 400)
+        let snapByBarMid = DockSettings.snappedPosition(forBarFrame: centeredTallBar, in: mockVisible)
+        check(snapByBarMid.edge == .left && snapByBarMid.alignment == .center,
+              "snappedPosition(forBarFrame:) uses bar midpoint rather than top/cursor position")
+
+        let dualScreens = [NSRect(x: 0, y: 0, width: 1440, height: 900),
+                           NSRect(x: 1440, y: 0, width: 1920, height: 1080)]
+        check(DockSettings.closestScreenIndex(for: NSPoint(x: 3370, y: 500), screenFrames: dualScreens) == 1,
+              "closestScreenIndex picks nearest screen when bar midpoint slightly overshoots outer edge")
+
+        // 7. One-shot collapse deadline exposure on DockVisibility.
+        var vd = DockVisibility()
+        _ = step(&vd, inZone: true, at: 10)
+        check(vd.pendingCollapseTime == nil, "pendingCollapseTime is nil while pointer is in zone")
+        _ = step(&vd, delay: 0.4, inZone: false, at: 11)
+        check(vd.pendingCollapseTime == 11.4, "pendingCollapseTime exposes exact collapse deadline on exit")
+
+        // 8. InstalledApp scan cache lifecycle.
+        InstalledApp.invalidateCache()
+        check(InstalledApp.cached == nil, "InstalledApp.invalidateCache clears cached list")
+        let scanned = InstalledApp.scan()
+        check(!scanned.isEmpty && InstalledApp.cached?.count == scanned.count,
+              "InstalledApp.scan populates in-memory cache")
+
+        // 9. System Main Dock drag helpers & DockStore.insertOrMove.
+        let qp = SystemDockDragMonitor.quartzPoint(fromAppKit: NSPoint(x: 320, y: 40), primaryScreenHeight: 900)
+        check(qp.x == 320 && qp.y == 860, "quartzPoint flips AppKit Y against primary screen height")
+
+        let mockScreenGeo = [(frame: NSRect(x: 0, y: 0, width: 1440, height: 900),
+                              visibleFrame: NSRect(x: 0, y: 70, width: 1440, height: 805))]
+        check(SystemDockDragMonitor.isInSystemDockBand(NSPoint(x: 720, y: 30), screens: mockScreenGeo),
+              "isInSystemDockBand accepts bottom Dock region")
+        check(!SystemDockDragMonitor.isInSystemDockBand(NSPoint(x: 720, y: 450), screens: mockScreenGeo),
+              "isInSystemDockBand ignores normal window clicks in screen center")
+
+        let finderDockItem = SystemDockDragMonitor.entryFromDockItem(
+            url: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"),
+            subrole: "AXApplicationDockItem",
+            title: "Finder"
+        )
+        check(finderDockItem?.bundleID == "com.apple.finder" && finderDockItem?.kind == .app,
+              "entryFromDockItem resolves .app AXDockItem")
+        let folderDockItem = SystemDockDragMonitor.entryFromDockItem(
+            url: URL(fileURLWithPath: "/tmp"),
+            subrole: "AXFolderDockItem",
+            title: "tmp"
+        )
+        check(folderDockItem?.id == "folder:/tmp", "entryFromDockItem resolves folder AXDockItem")
+        let trashDockItem = SystemDockDragMonitor.entryFromDockItem(
+            url: URL(fileURLWithPath: "/Users/Shared"),
+            subrole: "AXTrashDockItem",
+            title: "Trash"
+        )
+        check(trashDockItem == nil, "entryFromDockItem ignores Trash & Separator Dock tiles")
+
+        let moveStore = DockStore(defaults: defaults)
+        moveStore.replaceAll(with: [
+            DockEntry(bundleID: "m.1"),
+            DockEntry(bundleID: "m.2"),
+            DockEntry(bundleID: "m.3")
+        ])
+        moveStore.insertOrMove(DockEntry(bundleID: "m.1"), at: 3)
+        check(moveStore.entries.map(\.id) == ["m.2", "m.3", "m.1"],
+              "insertOrMove relocates already-pinned item without duplication")
+        moveStore.insertOrMove(DockEntry(bundleID: "m.new"), at: 1)
+        check(moveStore.entries.map(\.id) == ["m.2", "m.new", "m.3", "m.1"],
+              "insertOrMove inserts new item at exact target slot")
+
+        if FileManager.default.fileExists(atPath: "RightSideDock.app") {
+            check(AccessibilityGuideWindowController.resolveAppBundleURL()?.pathExtension == "app",
+                  "AccessibilityGuideWindowController locates RightSideDock.app bundle for drag-in")
+        }
+
         if let versionFile = try? String(contentsOfFile: "VERSION", encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines) {
             check(versionFile == appDefaultVersion, "VERSION file matches appDefaultVersion (\(versionFile))")

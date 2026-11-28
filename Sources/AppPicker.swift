@@ -17,6 +17,8 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
     private var installed: [InstalledApp]?
     private var results: [InstalledApp] = []
     private var displayedQuery = ""
+    private var iconCache: [String: NSImage] = [:]
+    private static let cellIdentifier = NSUserInterfaceItemIdentifier("AppPickerCell")
 
     init(excluding: Set<String>, onAction: @escaping (AppPickerAction) -> Void) {
         excluded = excluding
@@ -114,12 +116,21 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
     }
 
     func scan() {
+        if let cached = InstalledApp.cached {
+            installed = cached.filter { !excluded.contains($0.entry.id) }
+            updateResults()
+        }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let apps = InstalledApp.scan()
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.installed = apps.filter { !self.excluded.contains($0.entry.id) }
-                self.updateResults()
+                let filtered = apps.filter { !self.excluded.contains($0.entry.id) }
+                let changed = self.installed?.map(\.entry.id) != filtered.map(\.entry.id)
+                    || self.installed?.map(\.name) != filtered.map(\.name)
+                if changed {
+                    self.installed = filtered
+                    self.updateResults()
+                }
             }
         }
     }
@@ -152,19 +163,46 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let app = results[row]
-        let label = NSTextField(labelWithString: app.name)
-        label.lineBreakMode = .byTruncatingTail
-        label.toolTip = app.entry.bundleID
-        let icon = NSImageView()
-        if let path = app.entry.path { icon.image = NSWorkspace.shared.icon(forFile: path) }
-        icon.imageScaling = .scaleProportionallyDown
-        let cell = NSStackView(views: [icon, label])
-        cell.alignment = .centerY
-        cell.edgeInsets = NSEdgeInsets(top: 0, left: 5, bottom: 0, right: 5)
-        NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 22),
-            icon.heightAnchor.constraint(equalToConstant: 22)
-        ])
+        let cell: NSTableCellView
+        if let reused = tableView.makeView(withIdentifier: Self.cellIdentifier, owner: nil) as? NSTableCellView {
+            cell = reused
+        } else {
+            let created = NSTableCellView()
+            created.identifier = Self.cellIdentifier
+            let icon = NSImageView()
+            icon.imageScaling = .scaleProportionallyDown
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            let label = NSTextField(labelWithString: "")
+            label.lineBreakMode = .byTruncatingTail
+            label.translatesAutoresizingMaskIntoConstraints = false
+            created.addSubview(icon)
+            created.addSubview(label)
+            created.imageView = icon
+            created.textField = label
+            NSLayoutConstraint.activate([
+                icon.leadingAnchor.constraint(equalTo: created.leadingAnchor, constant: 5),
+                icon.centerYAnchor.constraint(equalTo: created.centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 22),
+                icon.heightAnchor.constraint(equalToConstant: 22),
+                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+                label.trailingAnchor.constraint(equalTo: created.trailingAnchor, constant: -5),
+                label.centerYAnchor.constraint(equalTo: created.centerYAnchor)
+            ])
+            cell = created
+        }
+        cell.textField?.stringValue = app.name
+        cell.textField?.toolTip = app.entry.bundleID
+        if let path = app.entry.path {
+            if let cached = iconCache[path] {
+                cell.imageView?.image = cached
+            } else {
+                let img = NSWorkspace.shared.icon(forFile: path)
+                iconCache[path] = img
+                cell.imageView?.image = img
+            }
+        } else {
+            cell.imageView?.image = nil
+        }
         return cell
     }
 

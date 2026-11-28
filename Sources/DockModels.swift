@@ -141,18 +141,27 @@ struct DockEntry: Codable, Equatable {
     }
 
     var isAvailable: Bool {
+        kind == .divider || resolvedTargetURL() != nil
+    }
+
+    /// Resolves the underlying target URL once so callers don't repeat LaunchServices or disk checks.
+    func resolvedTargetURL() -> URL? {
         switch kind {
-        case .app: return applicationURL != nil
-        case .folder: return folderURL != nil
-        case .url: return targetWebURL != nil
-        case .divider: return true
+        case .app: return applicationURL
+        case .folder: return folderURL
+        case .url: return targetWebURL
+        case .divider: return nil
         }
     }
 
     var displayName: String {
+        displayName(resolvedURL: resolvedTargetURL())
+    }
+
+    func displayName(resolvedURL: URL?) -> String {
         switch kind {
         case .app:
-            if let url = applicationURL {
+            if let url = resolvedURL {
                 let name = FileManager.default.displayName(atPath: url.path)
                 return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
             }
@@ -169,7 +178,7 @@ struct DockEntry: Codable, Equatable {
             return "文件夹"
         case .url:
             if let title, !title.isEmpty { return title }
-            if let url = targetWebURL {
+            if let url = resolvedURL {
                 if let host = url.host, !host.isEmpty {
                     return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
                 }
@@ -182,42 +191,55 @@ struct DockEntry: Codable, Equatable {
     }
 
     var toolTipText: String {
+        let resolved = resolvedTargetURL()
+        return toolTipText(resolvedURL: resolved)
+    }
+
+    func toolTipText(resolvedURL: URL?) -> String {
+        let name = displayName(resolvedURL: resolvedURL)
+        let available = kind == .divider || resolvedURL != nil
         switch kind {
         case .app:
-            return isAvailable ? displayName : "\(displayName)（未找到应用）"
+            return available ? name : "\(name)（未找到应用）"
         case .folder:
-            return isAvailable ? "\(displayName)\n\(path ?? "")" : "\(displayName)（未找到文件夹）"
+            return available ? "\(name)\n\(path ?? "")" : "\(name)（未找到文件夹）"
         case .url:
-            if let raw = urlString, raw != displayName {
-                return "\(displayName)\n\(raw)"
+            if let raw = urlString, raw != name {
+                return "\(name)\n\(raw)"
             }
-            return displayName
+            return name
         case .divider:
             return "分组分隔线（可拖拽移动或拖出移除）"
         }
     }
 
     func iconImage(pointSize: CGFloat) -> NSImage {
-        let size = NSSize(width: pointSize, height: pointSize)
+        iconImage(pointSize: pointSize, resolvedURL: resolvedTargetURL())
+    }
+
+    func baseIconImage(resolvedURL: URL?) -> NSImage? {
         switch kind {
         case .app:
-            let base = applicationURL.map { NSWorkspace.shared.icon(forFile: $0.path) }
+            return resolvedURL.map { NSWorkspace.shared.icon(forFile: $0.path) }
                 ?? NSWorkspace.shared.icon(for: .applicationBundle)
-            let copy = (base.copy() as? NSImage) ?? base
-            copy.size = size
-            return copy
         case .folder:
-            let base: NSImage
-            if let folderURL {
-                base = NSWorkspace.shared.icon(forFile: folderURL.path)
-            } else {
-                base = NSWorkspace.shared.icon(for: .folder)
-            }
+            return resolvedURL.map { NSWorkspace.shared.icon(forFile: $0.path) }
+                ?? NSWorkspace.shared.icon(for: .folder)
+        case .url, .divider:
+            return nil
+        }
+    }
+
+    func iconImage(pointSize: CGFloat, resolvedURL: URL?, cachedBase: NSImage? = nil) -> NSImage {
+        let size = NSSize(width: pointSize, height: pointSize)
+        switch kind {
+        case .app, .folder:
+            let base = cachedBase ?? baseIconImage(resolvedURL: resolvedURL) ?? NSImage(size: size)
             let copy = (base.copy() as? NSImage) ?? base
             copy.size = size
             return copy
         case .url:
-            return Self.renderWebIcon(label: displayName, pointSize: pointSize)
+            return Self.renderWebIcon(label: displayName(resolvedURL: resolvedURL), pointSize: pointSize)
         case .divider:
             return NSImage(size: size)
         }

@@ -157,6 +157,14 @@ final class DockItemButton: NSButton, NSDraggingSource {
         animateScale(to: on ? hoverScale : 1)
     }
 
+    func pulseArrival() {
+        guard !isDividerItem else { return }
+        animateScale(to: max(1.16, hoverScale), animated: false)
+        DispatchQueue.main.async { [weak self] in
+            self?.animateScale(to: 1.0, animated: true)
+        }
+    }
+
     private func animateScale(to targetScale: CGFloat, animated: Bool = true) {
         guard let layer = self.layer else { return }
         let animation = CABasicAnimation(keyPath: "transform")
@@ -293,6 +301,125 @@ enum PoofEffect {
     }
 }
 
+/// Subtle top handle indicating the Dock can be dragged across the screen.
+/// Forwards mouse-down events up to `RightSideDockView` while providing hover & cursor feedback.
+final class DragGripView: NSView {
+    private var trackingArea: NSTrackingArea?
+    private let pillLayer = CALayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        toolTip = "按住拖动可移到屏幕左/右侧或上/中/下"
+        pillLayer.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        pillLayer.cornerRadius = 1.75
+        layer?.addSublayer(pillLayer)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let w: CGFloat = 20
+        let h: CGFloat = 3.5
+        pillLayer.frame = CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .openHand)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        pillLayer.backgroundColor = NSColor.white.withAlphaComponent(0.55).cgColor
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        pillLayer.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+    }
+}
+
+/// Translucent outline shown at the destination edge/alignment while dragging the Dock.
+final class SnapPreviewOverlay {
+    private var panel: NSPanel?
+    private var lastTargetRect: NSRect = .zero
+
+    func show(visualRect: NSRect, below dockWindow: NSWindow) {
+        let win: NSPanel
+        if let existing = panel {
+            win = existing
+        } else {
+            let created = NSPanel(
+                contentRect: visualRect,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            created.isOpaque = false
+            created.backgroundColor = .clear
+            created.hasShadow = false
+            created.ignoresMouseEvents = true
+            created.level = .floating
+            created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            created.isReleasedWhenClosed = false
+
+            let box = NSView(frame: NSRect(origin: .zero, size: visualRect.size))
+            box.wantsLayer = true
+            box.autoresizingMask = [.width, .height]
+            box.layer?.cornerRadius = 20
+            box.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
+            box.layer?.borderWidth = 1.5
+            box.layer?.borderColor = NSColor.white.withAlphaComponent(0.48).cgColor
+            created.contentView = box
+            created.alphaValue = 0
+            panel = created
+            win = created
+        }
+
+        if !win.isVisible {
+            lastTargetRect = visualRect
+            win.setFrame(visualRect, display: true)
+            win.order(.below, relativeTo: dockWindow.windowNumber)
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.12
+                win.animator().alphaValue = 1
+            }
+        } else if lastTargetRect != visualRect {
+            lastTargetRect = visualRect
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.14
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                win.animator().setFrame(visualRect, display: true)
+            }
+        }
+    }
+
+    func hide() {
+        guard let win = panel, win.isVisible else { return }
+        lastTargetRect = .zero
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.12
+            win.animator().alphaValue = 0
+        }, completionHandler: {
+            win.orderOut(nil)
+        })
+    }
+}
+
 // MARK: - 4. 副 Dock 栏主体视图
 final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     private let shadowContainer = NSView()
@@ -321,20 +448,30 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     private var appFolderWatchers: [DirectoryWatcher] = []
     private var availabilityWork: DispatchWorkItem?
     private var runningDots: [String: NSView] = [:]
+    private var baseIconCache: [String: NSImage] = [:]
     private weak var dropTargetButton: DockItemButton?
     private var externalDragActive = false
+    private var systemDockHoverActive = false
+    private(set) var panelDragActive = false
     private var appActiveBeforePopover: NSRunningApplication?
 
     var onLayoutChange: (() -> Void)?
     var onInteractionChange: (() -> Void)?
     var onItemActivated: (() -> Void)?
     var toggleAutoHide: (() -> Void)?
-    var openPreferences: (() -> Void)?
+    var updatePositionFromMenu: ((DockEdge?, DockVerticalAlignment?) -> Void)?
+    /// Passes the dragged panel frame in screen coordinates (snap uses the bar's midpoint).
+    var onPanelDragMoved: ((NSRect) -> Void)?
+    var onPanelDragEnded: ((NSRect) -> Void)?
+    /// Opens Settings; the argument is the app that had focus before, to restore on close.
+    var openPreferences: ((NSRunningApplication?) -> Void)?
 
     var hasOpenInteraction: Bool {
-        popover.isShown || menuIsTracking || reorderDrag != nil || externalDragActive
+        popover.isShown || menuIsTracking || reorderDrag != nil || externalDragActive || panelDragActive || systemDockHoverActive
     }
 
+    private let dropSlotIndicator = PassthroughView()
+    private let dragGrip = DragGripView(frame: .zero)
     private let dividerView = NSBox()
     private let moreButton = MoreTriggerButton(frame: NSRect(x: 0, y: 0, width: 24, height: 20))
 
@@ -352,15 +489,51 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     func applySettings(_ newSettings: DockSettings) {
-        let needsRebuild = newSettings.iconSize != settings.iconSize
-            || newSettings.hoverScale != settings.hoverScale
-            || newSettings.edge != settings.edge
+        let old = settings
+        guard newSettings != old else { return }
         settings = newSettings
         appsStackView.spacing = settings.iconSpacing
-        if needsRebuild {
+
+        if newSettings.edge != old.edge {
+            // Running dots are attached to the opposite side; a full rebuild is simplest.
             rebuildIcons()
-        } else {
+            return
+        }
+        if newSettings.hoverScale != old.hoverScale {
+            for case let button as DockItemButton in appsStackView.arrangedSubviews {
+                button.hoverScale = settings.hoverScale
+            }
+        }
+        if newSettings.iconSize != old.iconSize {
+            resizeIconsInPlace()
+        }
+        if newSettings.iconSize != old.iconSize || newSettings.iconSpacing != old.iconSpacing {
             onLayoutChange?()
+        }
+    }
+
+    /// Resizes existing buttons without re-resolving apps through LaunchServices or rebuilding
+    /// menus — keeps the "图标大小" slider smooth while dragging.
+    private func resizeIconsInPlace() {
+        let iconPt = settings.iconSize
+        let buttonPt = settings.buttonSize
+        let entriesByID = Dictionary(store.entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for case let button as DockItemButton in appsStackView.arrangedSubviews {
+            for constraint in button.constraints where constraint.firstItem === button && constraint.secondItem == nil {
+                if constraint.firstAttribute == .width {
+                    constraint.constant = buttonPt
+                } else if constraint.firstAttribute == .height, !button.isDividerItem {
+                    constraint.constant = buttonPt
+                }
+            }
+            guard !button.isDividerItem, let id = button.identifier?.rawValue,
+                  let entry = entriesByID[id] else { continue }
+            if entry.kind == .url {
+                button.image = entry.iconImage(pointSize: iconPt) // drawn procedurally, cheap
+            } else if let current = button.image, let copy = current.copy() as? NSImage {
+                copy.size = NSSize(width: iconPt, height: iconPt) // keeps all bitmap reps
+                button.image = copy
+            }
         }
     }
 
@@ -405,19 +578,33 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         iconScroll.documentView = iconDocument
         iconDocument.addSubview(appsStackView)
 
+        dropSlotIndicator.wantsLayer = true
+        dropSlotIndicator.layer?.cornerRadius = 1.5
+        dropSlotIndicator.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.92).cgColor
+        dropSlotIndicator.isHidden = true
+        iconDocument.addSubview(dropSlotIndicator)
+
         registerForDraggedTypes([dockReorderType, .fileURL, .URL])
 
         let workspaceCenter = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification,
-                     NSWorkspace.didTerminateApplicationNotification,
-                     NSWorkspace.didMountNotification,
+                     NSWorkspace.didTerminateApplicationNotification] {
+            workspaceCenter.addObserver(self, selector: #selector(runningAppsChanged(_:)), name: name, object: nil)
+        }
+        for name in [NSWorkspace.didMountNotification,
                      NSWorkspace.didUnmountNotification] {
-            workspaceCenter.addObserver(self, selector: #selector(workspaceChanged(_:)), name: name, object: nil)
+            workspaceCenter.addObserver(self, selector: #selector(volumesChanged(_:)), name: name, object: nil)
         }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         appFolderWatchers = ["/Applications", home + "/Applications"].compactMap {
-            DirectoryWatcher(path: $0) { [weak self] in self?.scheduleAvailabilityCheck() }
+            DirectoryWatcher(path: $0) { [weak self] in
+                InstalledApp.invalidateCache()
+                self?.scheduleAvailabilityCheck()
+            }
         }
+
+        dragGrip.translatesAutoresizingMaskIntoConstraints = false
+        visualEffectView.addSubview(dragGrip)
 
         visualEffectView.addSubview(iconScroll)
         iconHeight = iconScroll.heightAnchor.constraint(equalToConstant: 0)
@@ -434,6 +621,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         moreButton.toolTip = "添加应用 / 文件夹 / 网址 / 设置"
         moreButton.target = self
         moreButton.action = #selector(handleMoreClick)
+        moreButton.menu = dockMenu(for: nil)
         visualEffectView.addSubview(moreButton)
 
         NSLayoutConstraint.activate([
@@ -447,7 +635,12 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             visualEffectView.leadingAnchor.constraint(equalTo: shadowContainer.leadingAnchor),
             visualEffectView.trailingAnchor.constraint(equalTo: shadowContainer.trailingAnchor),
 
-            iconScroll.topAnchor.constraint(equalTo: visualEffectView.topAnchor, constant: 14),
+            dragGrip.topAnchor.constraint(equalTo: visualEffectView.topAnchor, constant: 4),
+            dragGrip.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
+            dragGrip.widthAnchor.constraint(equalToConstant: 32),
+            dragGrip.heightAnchor.constraint(equalToConstant: 9),
+
+            iconScroll.topAnchor.constraint(equalTo: visualEffectView.topAnchor, constant: 15),
             iconScroll.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
             iconScroll.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
             appsStackView.topAnchor.constraint(equalTo: iconDocument.topAnchor),
@@ -477,11 +670,58 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     func panelHeight(maximum: CGFloat) -> CGFloat {
         appsStackView.layoutSubtreeIfNeeded()
         let contentHeight = appsStackView.fittingSize.height
-        let chromeHeight: CGFloat = 28 + 14 + 10 + 5 + 8 + 20 + 10
+        let chromeHeight: CGFloat = 28 + 15 + 10 + 5 + 8 + 20 + 10
         iconDocument.frame.size = NSSize(width: settings.dockVisualWidth, height: contentHeight)
         iconHeight.constant = min(contentHeight, max(0, maximum - chromeHeight))
         layoutSubtreeIfNeeded()
         return chromeHeight + iconHeight.constant
+    }
+
+    func invalidateIconCache() {
+        baseIconCache.removeAll()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let panel = window, reorderDrag == nil, !externalDragActive else {
+            super.mouseDown(with: event)
+            return
+        }
+        let startScreen = panel.convertPoint(toScreen: event.locationInWindow)
+        let startOrigin = panel.frame.origin
+        var currentFrame = panel.frame
+
+        while let next = panel.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let currentScreen = panel.convertPoint(toScreen: next.locationInWindow)
+            let dx = currentScreen.x - startScreen.x
+            let dy = currentScreen.y - startScreen.y
+
+            if !panelDragActive {
+                if next.type == .leftMouseUp { return }
+                guard hypot(dx, dy) >= 4 else { continue }
+                if popover.isShown { popover.performClose(nil) }
+                panelDragActive = true
+                onInteractionChange?()
+                NSCursor.closedHand.push()
+                panel.alphaValue = 0.88
+            }
+
+            let newOrigin = NSPoint(x: round(startOrigin.x + dx), y: round(startOrigin.y + dy))
+            panel.setFrameOrigin(newOrigin)
+            currentFrame = panel.frame
+            if next.type == .leftMouseDragged {
+                onPanelDragMoved?(currentFrame)
+            } else if next.type == .leftMouseUp {
+                break
+            }
+        }
+
+        if panelDragActive {
+            NSCursor.pop()
+            panel.alphaValue = 1.0
+            panelDragActive = false
+            onPanelDragEnded?(currentFrame)
+            onInteractionChange?()
+        }
     }
 
     func rebuildIcons() {
@@ -496,14 +736,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
         let iconPt = settings.iconSize
         let buttonPt = settings.buttonSize
+        var activeCacheKeys: Set<String> = []
 
         for entry in store.entries {
             let button = DockItemButton(frame: .zero)
             button.translatesAutoresizingMaskIntoConstraints = false
             button.identifier = NSUserInterfaceItemIdentifier(entry.id)
             button.hoverScale = settings.hoverScale
-            button.toolTip = entry.toolTipText
-            button.setAccessibilityLabel(entry.displayName)
             button.onDragStateChange = { [weak self] button, active in
                 self?.setReorderDrag(for: button, active: active)
             }
@@ -513,6 +752,8 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             button.menu = dockMenu(for: entry)
 
             if entry.kind == .divider {
+                button.toolTip = entry.toolTipText(resolvedURL: nil)
+                button.setAccessibilityLabel(entry.displayName(resolvedURL: nil))
                 button.isDividerItem = true
                 appsStackView.addArrangedSubview(button)
                 NSLayoutConstraint.activate([
@@ -520,9 +761,29 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                     button.heightAnchor.constraint(equalToConstant: 12)
                 ])
             } else {
-                let available = entry.isAvailable
+                let resolved = entry.resolvedTargetURL()
+                let available = resolved != nil
                 if !available { missing.insert(entry.id) }
-                button.image = entry.iconImage(pointSize: iconPt)
+                button.toolTip = entry.toolTipText(resolvedURL: resolved)
+                button.setAccessibilityLabel(entry.displayName(resolvedURL: resolved))
+
+                let cachedBase: NSImage?
+                if entry.kind == .app || entry.kind == .folder {
+                    let cacheKey = "\(entry.id)|\(resolved?.path ?? "missing")"
+                    activeCacheKeys.insert(cacheKey)
+                    if let hit = baseIconCache[cacheKey] {
+                        cachedBase = hit
+                    } else if let loaded = entry.baseIconImage(resolvedURL: resolved) {
+                        baseIconCache[cacheKey] = loaded
+                        cachedBase = loaded
+                    } else {
+                        cachedBase = nil
+                    }
+                } else {
+                    cachedBase = nil
+                }
+
+                button.image = entry.iconImage(pointSize: iconPt, resolvedURL: resolved, cachedBase: cachedBase)
                 button.restingAlpha = available ? 1.0 : 0.4
                 button.target = self
                 button.action = #selector(activateItem(_:))
@@ -536,6 +797,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                 }
             }
         }
+        baseIconCache = baseIconCache.filter { activeCacheKeys.contains($0.key) }
         updateRunningIndicators()
         onLayoutChange?()
     }
@@ -563,8 +825,12 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         runningDots[entryID] = dot
     }
 
-    @objc private func workspaceChanged(_ notification: Notification) {
+    @objc private func runningAppsChanged(_ notification: Notification) {
         updateRunningIndicators()
+    }
+
+    @objc private func volumesChanged(_ notification: Notification) {
+        InstalledApp.invalidateCache()
         scheduleAvailabilityCheck()
     }
 
@@ -576,12 +842,15 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     private func refreshAvailability() {
-        guard reorderDrag == nil, !externalDragActive, !menuIsTracking else {
+        guard reorderDrag == nil, !externalDragActive, !menuIsTracking, !panelDragActive else {
             scheduleAvailabilityCheck()
             return
         }
         let missing = Set(store.entries.filter { !$0.isAvailable }.map(\.id))
-        if missing != missingIDs { rebuildIcons() }
+        if missing != missingIDs {
+            invalidateIconCache()
+            rebuildIcons()
+        }
     }
 
     private func removeByDragOut(_ button: DockItemButton, at screenPoint: NSPoint) {
@@ -693,7 +962,12 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                 onInteractionChange?()
             }
             setDropTarget(nil)
-            return store.contains(id: webEntry.id) ? [] : preferredOperation(sender)
+            if store.contains(id: webEntry.id) {
+                hideDropSlotIndicator()
+                return []
+            }
+            showDropSlotIndicator(atWindowPoint: sender.draggingLocation)
+            return preferredOperation(sender)
         }
 
         let urls = draggedFileURLs(sender)
@@ -703,12 +977,17 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             onInteractionChange?()
         }
 
-        // 1. All .app bundles -> pin apps to Dock.
+        // 1. All .app bundles -> pin apps to Dock at hovered slot.
         let apps = appEntries(in: urls)
         if !apps.isEmpty, apps.count == urls.count {
             setDropTarget(nil)
             let hasNew = apps.contains { !store.contains(id: $0.id) }
-            return hasNew ? preferredOperation(sender) : []
+            if hasNew {
+                showDropSlotIndicator(atWindowPoint: sender.draggingLocation)
+                return preferredOperation(sender)
+            }
+            hideDropSlotIndicator()
+            return []
         }
 
         // 2. Hovered over a valid app icon (without holding Option) -> open files/folders with that app.
@@ -716,6 +995,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         if !optionHeld,
            let target = itemButton(at: sender.draggingLocation),
            entry(for: target)?.applicationURL != nil {
+            hideDropSlotIndicator()
             setDropTarget(target)
             return preferredOperation(sender)
         }
@@ -725,18 +1005,25 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         if !folders.isEmpty, folders.count == urls.count {
             setDropTarget(nil)
             let hasNew = folders.contains { !store.contains(id: $0.id) }
-            return hasNew ? preferredOperation(sender) : []
+            if hasNew {
+                showDropSlotIndicator(atWindowPoint: sender.draggingLocation)
+                return preferredOperation(sender)
+            }
+            hideDropSlotIndicator()
+            return []
         }
 
+        hideDropSlotIndicator()
         setDropTarget(nil)
         return []
     }
 
     private func performExternalDrop(_ sender: NSDraggingInfo) -> Bool {
         defer { endExternalDrag() }
+        var insertIndex = insertionSlot(forWindowPoint: sender.draggingLocation).index
 
         if let webEntry = draggedWebURL(sender) {
-            let added = store.append(webEntry)
+            let added = store.insert(webEntry, at: insertIndex)
             if added { rebuildIcons() }
             return added
         }
@@ -745,7 +1032,10 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         let apps = appEntries(in: urls)
         if !apps.isEmpty, apps.count == urls.count {
             var added = false
-            for app in apps { added = store.append(app) || added }
+            for app in apps where store.insert(app, at: insertIndex) {
+                insertIndex += 1
+                added = true
+            }
             if added { rebuildIcons() }
             return added
         }
@@ -765,12 +1055,92 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         let folders = folderEntries(in: urls)
         if !folders.isEmpty, folders.count == urls.count {
             var added = false
-            for folder in folders { added = store.append(folder) || added }
+            for folder in folders where store.insert(folder, at: insertIndex) {
+                insertIndex += 1
+                added = true
+            }
             if added { rebuildIcons() }
             return added
         }
 
         return false
+    }
+
+    // MARK: Drop Slot Indicator & System Dock Drop Support
+
+    private func insertionSlot(forWindowPoint windowPoint: NSPoint) -> (index: Int, docY: CGFloat) {
+        let rows = appsStackView.arrangedSubviews
+        let docPoint = iconDocument.convert(windowPoint, from: nil)
+        guard !rows.isEmpty else { return (0, 4) }
+
+        let idx = rows.firstIndex {
+            iconDocument.convert($0.bounds, from: $0).midY > docPoint.y
+        } ?? rows.count
+
+        let rawY: CGFloat
+        if idx == 0 {
+            let first = iconDocument.convert(rows[0].bounds, from: rows[0])
+            rawY = first.minY - settings.iconSpacing / 2
+        } else if idx == rows.count {
+            let last = iconDocument.convert(rows[rows.count - 1].bounds, from: rows[rows.count - 1])
+            rawY = last.maxY + settings.iconSpacing / 2
+        } else {
+            let prev = iconDocument.convert(rows[idx - 1].bounds, from: rows[idx - 1])
+            let next = iconDocument.convert(rows[idx].bounds, from: rows[idx])
+            rawY = (prev.maxY + next.minY) / 2
+        }
+        let maxDocY = max(2, iconDocument.bounds.height - 2)
+        return (idx, min(max(2, rawY), maxDocY))
+    }
+
+    private func showDropSlotIndicator(atWindowPoint windowPoint: NSPoint) {
+        let slot = insertionSlot(forWindowPoint: windowPoint)
+        let barW = max(24, settings.buttonSize - 6)
+        dropSlotIndicator.frame = NSRect(
+            x: (settings.dockVisualWidth - barW) / 2,
+            y: round(slot.docY - 1.5),
+            width: barW,
+            height: 3
+        )
+        dropSlotIndicator.isHidden = false
+        visualEffectView.layer?.borderWidth = 1.2
+        visualEffectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.62).cgColor
+    }
+
+    private func hideDropSlotIndicator() {
+        dropSlotIndicator.isHidden = true
+        visualEffectView.layer?.borderWidth = 0.5
+        visualEffectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+    }
+
+    func updateSystemDockDropPreview(atScreenPoint screenPoint: NSPoint) {
+        guard let window else { return }
+        if !systemDockHoverActive {
+            systemDockHoverActive = true
+            onInteractionChange?()
+        }
+        let winPoint = window.convertPoint(fromScreen: screenPoint)
+        showDropSlotIndicator(atWindowPoint: winPoint)
+    }
+
+    func clearSystemDockDropPreview() {
+        hideDropSlotIndicator()
+        guard systemDockHoverActive else { return }
+        systemDockHoverActive = false
+        onInteractionChange?()
+    }
+
+    func acceptSystemDockDrop(_ entry: DockEntry, atScreenPoint screenPoint: NSPoint) {
+        let winPoint = window?.convertPoint(fromScreen: screenPoint) ?? .zero
+        let targetIndex = insertionSlot(forWindowPoint: winPoint).index
+        clearSystemDockDropPreview()
+        store.insertOrMove(entry, at: targetIndex)
+        rebuildIcons()
+        if let placed = appsStackView.arrangedSubviews.lazy
+            .compactMap({ $0 as? DockItemButton })
+            .first(where: { $0.identifier?.rawValue == entry.id }) {
+            placed.pulseArrival()
+        }
     }
 
     private func setDropTarget(_ button: DockItemButton?) {
@@ -781,6 +1151,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     private func endExternalDrag() {
+        hideDropSlotIndicator()
         setDropTarget(nil)
         guard externalDragActive else { return }
         externalDragActive = false
@@ -914,18 +1285,43 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         menu.removeAllItems()
-        let entry = menu.identifier.flatMap { id in store.entries.first { $0.id == id.rawValue } }
-
-        if let entry {
-            populateEntryMenuItems(into: menu, for: entry)
-            menu.addItem(.separator())
+        if let id = menu.identifier?.rawValue {
+            if let entry = store.entries.first(where: { $0.id == id }) {
+                populateEntryMenuItems(into: menu, for: entry)
+            }
+        } else {
+            populateGlobalMenuItems(into: menu)
         }
+        menuIsTracking = true
+        onInteractionChange?()
+    }
 
+    private func populateGlobalMenuItems(into menu: NSMenu) {
         let addMore = menu.addItem(withTitle: "添加应用 / 文件夹 / 网址…", action: #selector(handleMoreClick), keyEquivalent: "")
         addMore.target = self
 
         let addDiv = menu.addItem(withTitle: "添加分隔线", action: #selector(appendDividerFromMenu), keyEquivalent: "")
         addDiv.target = self
+
+        menu.addItem(.separator())
+
+        let posItem = NSMenuItem(title: "停靠位置", action: nil, keyEquivalent: "")
+        let posSubmenu = NSMenu(title: "停靠位置")
+        for edge in [DockEdge.left, .right] {
+            let item = posSubmenu.addItem(withTitle: edge.title, action: #selector(selectEdgeFromMenu(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = edge.rawValue
+            item.state = settings.edge == edge ? .on : .off
+        }
+        posSubmenu.addItem(.separator())
+        for align in DockVerticalAlignment.allCases {
+            let item = posSubmenu.addItem(withTitle: align.title, action: #selector(selectAlignmentFromMenu(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = align.rawValue
+            item.state = settings.verticalAlignment == align ? .on : .off
+        }
+        posItem.submenu = posSubmenu
+        menu.addItem(posItem)
 
         let toggle = menu.addItem(withTitle: "自动隐藏", action: #selector(toggleAutoHideFromMenu), keyEquivalent: "")
         toggle.target = self
@@ -937,20 +1333,20 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         }
 
+        menu.addItem(.separator())
+
         let prefs = menu.addItem(withTitle: "设置…", action: #selector(openPreferencesFromMenu), keyEquivalent: ",")
         prefs.target = self
 
-        menu.addItem(.separator())
         let quit = menu.addItem(withTitle: "退出 RightSideDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         quit.target = NSApp
-
-        menuIsTracking = true
-        onInteractionChange?()
     }
 
     private func populateEntryMenuItems(into menu: NSMenu, for entry: DockEntry) {
         switch entry.kind {
         case .app:
+            let appURL = entry.applicationURL
+            let name = entry.displayName(resolvedURL: appURL)
             let runningApps = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == entry.bundleID }
             if let running = runningApps.first {
                 if running.isHidden {
@@ -967,22 +1363,42 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                     hide.target = self
                     hide.representedObject = entry.bundleID
                 }
-                let quitApp = menu.addItem(withTitle: "退出“\(entry.displayName)”", action: #selector(quitRunningApp(_:)), keyEquivalent: "")
+                menu.addItem(.separator())
+                if let appURL {
+                    let reveal = menu.addItem(withTitle: "在 Finder 中显示", action: #selector(revealPathInFinder(_:)), keyEquivalent: "")
+                    reveal.target = self
+                    reveal.representedObject = appURL
+                }
+                addInsertDividerAndRemoveItems(into: menu, for: entry)
+                menu.addItem(.separator())
+
+                let quitApp = menu.addItem(withTitle: "退出“\(name)”", action: #selector(quitRunningApp(_:)), keyEquivalent: "")
                 quitApp.target = self
                 quitApp.representedObject = entry.bundleID
 
-                let forceQuit = menu.addItem(withTitle: "强制退出…", action: #selector(forceQuitRunningApp(_:)), keyEquivalent: "")
+                let forceQuit = menu.addItem(withTitle: "强制退出“\(name)”…", action: #selector(forceQuitRunningApp(_:)), keyEquivalent: "")
                 forceQuit.target = self
                 forceQuit.representedObject = entry.bundleID
+                forceQuit.isAlternate = true
+                forceQuit.keyEquivalentModifierMask = [.option]
+            } else {
+                let openItem = menu.addItem(withTitle: "打开", action: #selector(openEntryFromMenu(_:)), keyEquivalent: "")
+                openItem.target = self
+                openItem.representedObject = entry.id
                 menu.addItem(.separator())
-            }
-            if let appURL = entry.applicationURL {
-                let reveal = menu.addItem(withTitle: "在 Finder 中显示", action: #selector(revealPathInFinder(_:)), keyEquivalent: "")
-                reveal.target = self
-                reveal.representedObject = appURL
+                if let appURL {
+                    let reveal = menu.addItem(withTitle: "在 Finder 中显示", action: #selector(revealPathInFinder(_:)), keyEquivalent: "")
+                    reveal.target = self
+                    reveal.representedObject = appURL
+                }
+                addInsertDividerAndRemoveItems(into: menu, for: entry)
             }
 
         case .folder:
+            let browse = menu.addItem(withTitle: "浏览…", action: #selector(openEntryFromMenu(_:)), keyEquivalent: "")
+            browse.target = self
+            browse.representedObject = entry.id
+
             if let folderURL = entry.folderURL {
                 let openFinder = menu.addItem(withTitle: "在 Finder 中打开", action: #selector(openURLItem(_:)), keyEquivalent: "")
                 openFinder.target = self
@@ -992,9 +1408,11 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                 reveal.target = self
                 reveal.representedObject = folderURL
             }
+            menu.addItem(.separator())
             let rename = menu.addItem(withTitle: "自定义显示名称…", action: #selector(renameEntryFromMenu(_:)), keyEquivalent: "")
             rename.target = self
             rename.representedObject = entry.id
+            addInsertDividerAndRemoveItems(into: menu, for: entry)
 
         case .url:
             if let webURL = entry.targetWebURL {
@@ -1005,21 +1423,26 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                 let copy = menu.addItem(withTitle: "复制链接", action: #selector(copyURLString(_:)), keyEquivalent: "")
                 copy.target = self
                 copy.representedObject = webURL.absoluteString
+                menu.addItem(.separator())
             }
             let rename = menu.addItem(withTitle: "编辑名称…", action: #selector(renameEntryFromMenu(_:)), keyEquivalent: "")
             rename.target = self
             rename.representedObject = entry.id
+            addInsertDividerAndRemoveItems(into: menu, for: entry)
 
         case .divider:
-            break
+            let remove = menu.addItem(withTitle: "移除分隔线", action: #selector(removeEntryFromMenu(_:)), keyEquivalent: "")
+            remove.target = self
+            remove.representedObject = entry.id
         }
+    }
 
+    private func addInsertDividerAndRemoveItems(into menu: NSMenu, for entry: DockEntry) {
         let insertDiv = menu.addItem(withTitle: "在下方插入分隔线", action: #selector(insertDividerBelow(_:)), keyEquivalent: "")
         insertDiv.target = self
         insertDiv.representedObject = entry.id
 
-        let removeTitle = entry.kind == .divider ? "移除分隔线" : "从副 Dock 移除"
-        let remove = menu.addItem(withTitle: removeTitle, action: #selector(removeEntryFromMenu(_:)), keyEquivalent: "")
+        let remove = menu.addItem(withTitle: "从副 Dock 移除", action: #selector(removeEntryFromMenu(_:)), keyEquivalent: "")
         remove.target = self
         remove.representedObject = entry.id
     }
@@ -1030,7 +1453,27 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleAutoHideFromMenu() { toggleAutoHide?() }
-    @objc private func openPreferencesFromMenu() { openPreferences?() }
+    @objc private func openPreferencesFromMenu() { openPreferences?(AppFocus.frontmostOtherApp()) }
+
+    @objc private func selectEdgeFromMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let edge = DockEdge(rawValue: raw) else { return }
+        updatePositionFromMenu?(edge, nil)
+    }
+
+    @objc private func selectAlignmentFromMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let align = DockVerticalAlignment(rawValue: raw) else { return }
+        updatePositionFromMenu?(nil, align)
+    }
+
+    @objc private func openEntryFromMenu(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String,
+              let button = appsStackView.arrangedSubviews.lazy.compactMap({ $0 as? DockItemButton }).first(where: { $0.identifier?.rawValue == id }) else {
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.activateItem(button)
+        }
+    }
 
     @objc private func appendDividerFromMenu() {
         store.append(.divider())
@@ -1239,15 +1682,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     private func activateForInput() -> NSRunningApplication? {
-        let front = NSWorkspace.shared.frontmostApplication
-        let previous = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
-        NSApp.activate()
+        let previous = AppFocus.frontmostOtherApp()
+        AppFocus.activateSelf()
         return previous
     }
 
     private func restoreFocus(to app: NSRunningApplication?) {
-        guard NSApp.isActive, let app, !app.isTerminated else { return }
-        app.activate()
+        AppFocus.restore(to: app)
     }
 
     @objc func handleMoreClick() {
@@ -1280,8 +1721,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             popover.performClose(nil)
             rebuildIcons()
         case .openSettings:
+            // Hand the previously focused app over to Settings. Otherwise popoverDidClose
+            // (fired after the close animation) would re-activate that app and push the
+            // freshly opened Settings window behind it.
+            let previous = appActiveBeforePopover
+            appActiveBeforePopover = nil
             popover.performClose(nil)
-            openPreferences?()
+            openPreferences?(previous)
         case .pickFolder:
             popover.performClose(nil)
             promptForFolder()

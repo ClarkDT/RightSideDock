@@ -233,6 +233,52 @@ struct DockSettings: Codable, Equatable {
         }
     }
 
+    /// Determines which screen edge (left/right) and vertical alignment (top/center/bottom)
+    /// a dragged Dock should snap to, using `referencePoint` (by default the Dock bar's center).
+    static func snappedPosition(
+        for referencePoint: NSPoint,
+        in visibleFrame: NSRect
+    ) -> (edge: DockEdge, alignment: DockVerticalAlignment) {
+        let edge: DockEdge = referencePoint.x < visibleFrame.midX ? .left : .right
+        let third = visibleFrame.height / 3.0
+        let alignment: DockVerticalAlignment
+        if referencePoint.y >= visibleFrame.maxY - third {
+            alignment = .top
+        } else if referencePoint.y <= visibleFrame.minY + third {
+            alignment = .bottom
+        } else {
+            alignment = .center
+        }
+        return (edge, alignment)
+    }
+
+    /// Snaps based on the midpoint of the entire Dock bar (`barFrame.midX`, `barFrame.midY`),
+    /// so grabbing the top handle vs. bottom area produces consistent, predictable snapping.
+    static func snappedPosition(
+        forBarFrame barFrame: NSRect,
+        in visibleFrame: NSRect
+    ) -> (edge: DockEdge, alignment: DockVerticalAlignment) {
+        snappedPosition(for: NSPoint(x: barFrame.midX, y: barFrame.midY), in: visibleFrame)
+    }
+
+    /// Returns the index of the screen containing `point`, or the nearest screen if the bar's
+    /// midpoint was dragged slightly past an outer screen boundary.
+    static func closestScreenIndex(for point: NSPoint, screenFrames: [NSRect]) -> Int? {
+        guard !screenFrames.isEmpty else { return nil }
+        if let hit = screenFrames.firstIndex(where: { NSMouseInRect(point, $0, false) }) {
+            return hit
+        }
+        return screenFrames.enumerated().min { lhs, rhs in
+            squaredDistance(from: point, to: lhs.element) < squaredDistance(from: point, to: rhs.element)
+        }?.offset
+    }
+
+    private static func squaredDistance(from point: NSPoint, to rect: NSRect) -> CGFloat {
+        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+        return dx * dx + dy * dy
+    }
+
     mutating func clamp() {
         iconSize = min(max(round(iconSize), 28), 56)
         iconSpacing = min(max(round(iconSpacing), 4), 18)
@@ -278,7 +324,7 @@ struct DockSettings: Codable, Equatable {
     }
 }
 
-let appDefaultVersion = "1.0.0"
+let appDefaultVersion = "1.1.0"
 
 /// Portable JSON backup containing both the pinned items and all Dock settings.
 struct DockBackup: Codable, Equatable {

@@ -7,12 +7,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: FloatingDockPanel?
     private var dock: RightSideDockView?
     private var prefsController: PreferencesWindowController?
+    private var accessibilityGuide: AccessibilityGuideWindowController?
+    private var settingsSaveWork: DispatchWorkItem?
     private let hotKeyManager = HotKeyManager()
+    private let systemDockDragMonitor = SystemDockDragMonitor()
+    private let snapPreview = SnapPreviewOverlay()
+    private var suppressAutoPosition = false
 
-    private var timer: Timer?
-    private var currentPollInterval: TimeInterval = 0
+    private var collapseTimer: Timer?
+    private var scheduledCollapseDeadline: TimeInterval?
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
+    private var lastMouseProcessTime: TimeInterval = 0
+    private var trailingMouseWork: DispatchWorkItem?
     private var visibility = DockVisibility()
     private var dockScreen: NSScreen?
     private var collapsed = false
@@ -27,7 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.dock = dock
         self.panel = panel
 
-        dock.onLayoutChange = { [weak self] in self?.positionPanel() }
+        dock.onLayoutChange = { [weak self] in
+            guard let self, !self.suppressAutoPosition else { return }
+            self.positionPanel()
+        }
         dock.onInteractionChange = { [weak self] in self?.updateVisibility() }
         dock.onItemActivated = { [weak self] in
             self?.visibility.dismissHotkeyPin()
@@ -38,8 +48,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.settings.autoHide.toggle()
             self.applySettings(self.settings)
         }
-        dock.openPreferences = { [weak self] in
-            self?.showPreferences()
+        dock.updatePositionFromMenu = { [weak self] newEdge, newAlign in
+            guard let self else { return }
+            var updated = self.settings
+            if let newEdge { updated.edge = newEdge }
+            if let newAlign { updated.verticalAlignment = newAlign }
+            self.applySettings(updated, animatePosition: true)
+        }
+        dock.onPanelDragMoved = { [weak self] barFrame in
+            self?.handlePanelDragMoved(barFrame: barFrame)
+        }
+        dock.onPanelDragEnded = { [weak self] barFrame in
+            self?.handlePanelDragEnded(barFrame: barFrame)
+        }
+        dock.openPreferences = { [weak self] previous in
+            self?.showPreferences(restoringFocusTo: previous)
         }
 
         hotKeyManager.onTrigger = { [weak self] in
@@ -48,10 +71,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 autoHideEnabled: self.settings.autoHide,
                 currentlyCollapsed: self.collapsed
             )
-            self.updatePollingTimer(nearEdge: true)
+            self.updatePointerMonitors()
             self.updateVisibility()
         }
         hotKeyManager.register(settings.hotkey)
+        configureSystemDockDragMonitor()
 
         positionPanel()
         panel.orderFrontRegardless()
@@ -62,8 +86,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil
         )
-        updatePollingTimer()
+        updatePointerMonitors()
         updateVisibility()
+
+        // Pre-build the Settings window and warm the installed-apps cache once idle.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.makePreferencesControllerIfNeeded()
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.0) {
+            _ = InstalledApp.scan()
+        }
     }
 
     /// Installs standard App & Edit menus (invisible in `.accessory` mode) so `⌘V`, `⌘C`,
@@ -97,42 +129,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openPreferencesShortcut() {
-        showPreferences()
+        showPreferences(restoringFocusTo: AppFocus.frontmostOtherApp())
     }
 
-    private func applySettings(_ updated: DockSettings) {
+    private func applySettings(
+        _ updated: DockSettings,
+        fromPreferences: Bool = false,
+        animatePosition: Bool = false
+    ) {
         var normalized = updated
         normalized.clamp()
+        let old = settings
         settings = normalized
-        settings.save(to: store.defaults)
-        hotKeyManager.register(settings.hotkey)
+        scheduleSettingsSave()
+        if normalized.hotkey != old.hotkey {
+            hotKeyManager.register(settings.hotkey)
+        }
+        suppressAutoPosition = true
         dock?.applySettings(settings)
-        prefsController?.refresh(with: settings)
-        positionPanel()
-        updatePollingTimer(nearEdge: true)
+        suppressAutoPosition = false
+        if !fromPreferences {
+            prefsController?.refresh(with: settings)
+        }
+        positionPanel(animated: animatePosition)
+        updatePointerMonitors()
         updateVisibility()
     }
 
-    private func showPreferences() {
-        if prefsController == nil {
-            let controller = PreferencesWindowController(
-                settings: settings,
-                onSettingsChanged: { [weak self] newSettings in
-                    self?.applySettings(newSettings)
-                },
-                onExportBackup: { [weak self] hostWindow in
-                    self?.exportBackup(from: hostWindow)
-                },
-                onImportBackup: { [weak self] hostWindow in
-                    self?.importBackup(from: hostWindow)
-                }
-            )
-            controller.onVisibilityChanged = { [weak self] _ in
-                self?.updateVisibility()
-            }
-            prefsController = controller
+    /// Slider drags publish many changes per second; coalesce the UserDefaults writes.
+    private func scheduleSettingsSave() {
+        settingsSaveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.settingsSaveWork = nil
+            self.settings.save(to: self.store.defaults)
         }
-        prefsController?.present()
+        settingsSaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let pending = settingsSaveWork {
+            pending.cancel()
+            settings.save(to: store.defaults)
+        }
+    }
+
+    /// Builds the Settings window ahead of time (when idle) so the first open is instant.
+    private func makePreferencesControllerIfNeeded() {
+        guard prefsController == nil else { return }
+        let controller = PreferencesWindowController(
+            settings: settings,
+            onSettingsChanged: { [weak self] newSettings in
+                self?.applySettings(newSettings, fromPreferences: true)
+            },
+            onExportBackup: { [weak self] hostWindow in
+                self?.exportBackup(from: hostWindow)
+            },
+            onImportBackup: { [weak self] hostWindow in
+                self?.importBackup(from: hostWindow)
+            },
+            onOpenAccessibilityGuide: { [weak self] in
+                self?.showAccessibilityGuide()
+            }
+        )
+        controller.onVisibilityChanged = { [weak self] _ in
+            self?.updateVisibility()
+        }
+        prefsController = controller
+    }
+
+    private func showPreferences(restoringFocusTo previous: NSRunningApplication? = nil) {
+        makePreferencesControllerIfNeeded()
+        prefsController?.refresh(with: settings)
+        prefsController?.present(restoringFocusTo: previous)
     }
 
     private func exportBackup(from hostWindow: NSWindow) {
@@ -165,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let data = try Data(contentsOf: url)
                 let backup = try DockBackup.decodeJSON(data)
                 self.store.replaceAll(with: backup.entries)
+                self.dock?.invalidateIconCache()
                 self.dock?.rebuildIcons()
                 self.applySettings(backup.settings)
             } catch {
@@ -175,6 +246,104 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 alert.beginSheetModal(for: hostWindow)
             }
         }
+    }
+
+    // MARK: System Main Dock -> RightSideDock Drag ("Move" from macOS Dock)
+
+    private func configureSystemDockDragMonitor() {
+        systemDockDragMonitor.isPointInsideOwnPanel = { [weak self] pt in
+            guard let self, !self.collapsed, let panel = self.panel else { return false }
+            let pad = DockSettings.outerShadowPadding
+            return panel.frame.insetBy(dx: pad, dy: pad).contains(pt)
+        }
+        systemDockDragMonitor.onDragMoved = { [weak self] screenPoint, _ in
+            guard let self else { return }
+            if self.needsPointerTracking {
+                self.handlePointerEvent()
+            }
+            guard !self.collapsed, let panel = self.panel, let dock = self.dock else {
+                self.dock?.clearSystemDockDropPreview()
+                return
+            }
+            if panel.frame.insetBy(dx: 4, dy: 4).contains(screenPoint) {
+                dock.updateSystemDockDropPreview(atScreenPoint: screenPoint)
+            } else {
+                dock.clearSystemDockDropPreview()
+            }
+        }
+        systemDockDragMonitor.onDragEnded = { [weak self] screenPoint, session, crossedThreshold in
+            guard let self, let panel = self.panel, let dock = self.dock else { return }
+            dock.clearSystemDockDropPreview()
+            guard crossedThreshold, !self.collapsed,
+                  panel.frame.insetBy(dx: 4, dy: 4).contains(screenPoint) else { return }
+            switch session {
+            case let .resolved(entry, _):
+                dock.acceptSystemDockDrop(entry, atScreenPoint: screenPoint)
+            case .needsPermission:
+                self.showAccessibilityGuide()
+            }
+        }
+        systemDockDragMonitor.start()
+    }
+
+    private func showAccessibilityGuide() {
+        if accessibilityGuide == nil {
+            let guide = AccessibilityGuideWindowController()
+            guide.onAuthorized = { [weak self] in
+                self?.prefsController?.refreshAccessibilityStatus()
+            }
+            guide.onVisibilityChanged = { [weak self] _ in
+                self?.updateVisibility()
+            }
+            accessibilityGuide = guide
+        }
+        accessibilityGuide?.present(autoOpenSettings: true)
+    }
+
+    // MARK: Drag-to-Snap Panel Movement (referenced to the Dock bar's midpoint)
+
+    private func targetScreen(forBarFrame barFrame: NSRect) -> NSScreen? {
+        let screens = NSScreen.screens
+        let barCenter = NSPoint(x: barFrame.midX, y: barFrame.midY)
+        if let idx = DockSettings.closestScreenIndex(for: barCenter, screenFrames: screens.map(\.frame)) {
+            return screens[idx]
+        }
+        return dockScreen ?? resolveTargetScreen()
+    }
+
+    private func handlePanelDragMoved(barFrame: NSRect) {
+        guard let panel, let targetScreen = targetScreen(forBarFrame: barFrame) else { return }
+        let snapped = DockSettings.snappedPosition(forBarFrame: barFrame, in: targetScreen.visibleFrame)
+        var previewSettings = settings
+        previewSettings.edge = snapped.edge
+        previewSettings.verticalAlignment = snapped.alignment
+        let clampedHeight = min(barFrame.height, targetScreen.visibleFrame.height)
+        let targetFrame = previewSettings.openFrame(visibleFrame: targetScreen.visibleFrame, height: clampedHeight)
+        let pad = DockSettings.outerShadowPadding
+        snapPreview.show(visualRect: targetFrame.insetBy(dx: pad, dy: pad), below: panel)
+    }
+
+    private func handlePanelDragEnded(barFrame: NSRect) {
+        snapPreview.hide()
+        let screens = NSScreen.screens
+        guard let targetScreen = targetScreen(forBarFrame: barFrame) else {
+            positionPanel(animated: true)
+            return
+        }
+        let snapped = DockSettings.snappedPosition(forBarFrame: barFrame, in: targetScreen.visibleFrame)
+        var updated = settings
+        updated.edge = snapped.edge
+        updated.verticalAlignment = snapped.alignment
+        if updated.screenMode != .mouse {
+            if targetScreen === screens.first {
+                updated.screenMode = .primary
+            } else if let id = targetScreen.displayID {
+                updated.screenMode = .specific(displayID: id, name: targetScreen.localizedName)
+            }
+        }
+        collapsed = false
+        panel?.ignoresMouseEvents = false
+        applySettings(updated, animatePosition: true)
     }
 
     // MARK: Multi-Screen & Edge Positioning (Stage F3, F4)
@@ -215,58 +384,111 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateVisibility()
     }
 
-    private func positionPanel() {
+    private func positionPanel(animated: Bool = false) {
         guard let screen = resolveTargetScreen(), let panel, let dock else { return }
+        if dock.panelDragActive, !animated { return }
         dockScreen = screen
         let height = dock.panelHeight(maximum: screen.visibleFrame.height)
         var frame = openFrame(on: screen, height: height)
         if collapsed {
             frame.origin.x = collapsedOriginX(on: screen)
         }
-        panel.setFrame(frame, display: true)
+        if animated {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = max(0.16, settings.animationDuration)
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(frame, display: true)
+                panel.animator().alphaValue = collapsed ? 0 : 1
+            }
+        } else {
+            panel.setFrame(frame, display: true)
+        }
     }
 
-    // MARK: Adaptive Polling & Auto-Hide State Machine (Stage D2, F5)
+    // MARK: Event-Driven Auto-Hide & One-Shot Collapse Timer (Zero Idle Polling)
 
     private var needsPointerTracking: Bool {
         settings.autoHide || settings.screenMode == .mouse
     }
 
-    private func updatePollingTimer(nearEdge: Bool = true) {
+    private func updatePointerMonitors() {
         guard needsPointerTracking else {
-            timer?.invalidate()
-            timer = nil
-            currentPollInterval = 0
+            collapseTimer?.invalidate()
+            collapseTimer = nil
+            scheduledCollapseDeadline = nil
+            trailingMouseWork?.cancel()
+            trailingMouseWork = nil
             if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
             if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
             globalMouseMonitor = nil
             localMouseMonitor = nil
             return
         }
-        if globalMouseMonitor == nil {
-            let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .leftMouseUp, .rightMouseUp]
-            globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
-                self?.updateVisibility()
-            }
-            localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
-                self?.updateVisibility()
-                return event
-            }
+        guard globalMouseMonitor == nil else { return }
+        let mask: NSEvent.EventTypeMask = [
+            .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+            .leftMouseUp, .rightMouseUp, .otherMouseUp
+        ]
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+            self?.handlePointerEvent()
         }
-        let desired: TimeInterval = (settings.autoHide && (!collapsed || nearEdge)) ? (1.0 / 30.0) : 0.25
-        guard abs(currentPollInterval - desired) > 0.001 || timer == nil else { return }
-        timer?.invalidate()
-        currentPollInterval = desired
-        let timer = Timer(timeInterval: desired, repeats: true) { [weak self] _ in
-            self?.updateVisibility()
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            self?.handlePointerEvent()
+            return event
         }
-        timer.tolerance = desired * 0.3
+    }
+
+    /// Coalesces high-frequency mouse streams to <= 60 Hz with a guaranteed trailing check
+    /// so flicking the pointer straight to the screen edge never misses the final position.
+    private func handlePointerEvent() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastMouseProcessTime >= 0.016 {
+            trailingMouseWork?.cancel()
+            trailingMouseWork = nil
+            lastMouseProcessTime = now
+            updateVisibility()
+        } else if trailingMouseWork == nil {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.trailingMouseWork = nil
+                self.lastMouseProcessTime = ProcessInfo.processInfo.systemUptime
+                self.updateVisibility()
+            }
+            trailingMouseWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: work)
+        }
+    }
+
+    private func scheduleCollapseTimer(deadline: TimeInterval?, now: TimeInterval) {
+        guard let deadline, !collapsed else {
+            collapseTimer?.invalidate()
+            collapseTimer = nil
+            scheduledCollapseDeadline = nil
+            return
+        }
+        if let current = scheduledCollapseDeadline, abs(current - deadline) < 0.005, collapseTimer != nil {
+            return
+        }
+        collapseTimer?.invalidate()
+        scheduledCollapseDeadline = deadline
+        let delay = max(0.01, deadline - now + 0.01)
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.collapseTimer = nil
+            self.scheduledCollapseDeadline = nil
+            self.updateVisibility()
+        }
+        timer.tolerance = min(0.05, delay * 0.15)
         RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        collapseTimer = timer
     }
 
     private func updateVisibility() {
         guard let panel, let dock else { return }
+        if dock.panelDragActive {
+            scheduleCollapseTimer(deadline: nil, now: 0)
+            return
+        }
         if settings.screenMode == .mouse, !dock.hasOpenInteraction,
            let target = resolveTargetScreen(), target !== dockScreen {
             positionPanel()
@@ -280,7 +502,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let dockAndBuffer: NSRect
         let edgeStrip: NSRect
-        let nearEdge: Bool
 
         switch settings.edge {
         case .right:
@@ -297,7 +518,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 width: triggerW,
                 height: visible.height
             )
-            nearEdge = pointer.x >= open.minX - 120 && pointer.x <= physicalEdge + 20
         case .left:
             let physicalEdge = screen.frame.minX
             dockAndBuffer = NSRect(
@@ -312,11 +532,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 width: triggerW,
                 height: visible.height
             )
-            nearEdge = pointer.x >= physicalEdge - 20 && pointer.x <= open.maxX + 120
         }
 
         let pointerInZone = edgeStrip.contains(pointer) || (!collapsed && dockAndBuffer.contains(pointer))
-        let interactionOpen = dock.hasOpenInteraction || (prefsController?.isWindowShown == true)
+        let interactionOpen = dock.hasOpenInteraction
+            || (prefsController?.isWindowShown == true)
+            || (accessibilityGuide?.isWindowShown == true)
+        let now = ProcessInfo.processInfo.systemUptime
 
         let hide = visibility.shouldCollapse(
             enabled: settings.autoHide,
@@ -324,12 +546,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pointerInZone: pointerInZone,
             interactionOpen: interactionOpen,
             mousePressed: NSEvent.pressedMouseButtons != 0,
-            now: ProcessInfo.processInfo.systemUptime
+            now: now
         )
         setCollapsed(hide, on: screen)
-        if needsPointerTracking {
-            updatePollingTimer(nearEdge: nearEdge)
-        }
+        scheduleCollapseTimer(deadline: visibility.pendingCollapseTime, now: now)
     }
 
     private func setCollapsed(_ collapsed: Bool, on screen: NSScreen) {

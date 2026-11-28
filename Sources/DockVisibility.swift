@@ -10,6 +10,9 @@ struct DockVisibility {
     /// When auto-hide is disabled, the global hotkey can manually hide/show the Dock.
     private(set) var manuallyHidden = false
 
+    /// If non-nil, the `systemUptime` timestamp at which the Dock should collapse.
+    var pendingCollapseTime: TimeInterval? { collapseAfter }
+
     mutating func toggleByHotkey(autoHideEnabled: Bool, currentlyCollapsed: Bool) {
         if autoHideEnabled {
             if currentlyCollapsed {
