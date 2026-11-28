@@ -196,10 +196,8 @@ RightSideDock/
 
 RightSideDock 免费开源、无广告、零遥测。如果它让你的日常工作更顺手，欢迎给仓库点一颗 **Star ⭐**，或请作者喝杯咖啡 ☕️：
 
-- **Ko-fi (International)**：[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20RightSideDock-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/clarktang) (`https://ko-fi.com/clarktang`)
-
-<details>
-<summary>微信赞赏 / 支付宝扫码支持 · WeChat Pay & Alipay QR Codes</summary>
+<details open>
+<summary><b>微信赞赏 / 支付宝扫码支持 · WeChat Pay & Alipay</b></summary>
 
 <br>
 
@@ -208,6 +206,9 @@ RightSideDock 免费开源、无广告、零遥测。如果它让你的日常工
 | <img src="Resources/sponsor-wechat.jpg" width="220" alt="WeChat Reward QR"> | <img src="Resources/sponsor-alipay.png" width="220" alt="Alipay QR"> |
 
 </details>
+
+- **Ko-fi (International)**：[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20RightSideDock-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/clarktang) (`https://ko-fi.com/clarktang`)  
+  > *注：Ko-fi 海外收款通路目前正在配置处理中，即将正式开放（Note: Ko-fi international payment setup is currently in progress and will be available soon).*
 
 ---
 
