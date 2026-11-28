@@ -10,7 +10,7 @@
 
 | 浅色模式桌面 · Light Mode | 深色模式桌面 · Dark Mode |
 | :---: | :---: |
-| ![RightSideDock Light Mode Desktop](docs/screenshots/real-light-desktop.jpg) | ![RightSideDock Dark Mode Desktop](docs/screenshots/real-dark-desktop.jpg) |
+| ![RightSideDock Light Mode Desktop](docs/screenshots/real-light-desktop.png) | ![RightSideDock Dark Mode Desktop](docs/screenshots/real-dark-desktop.png) |
 | **应用搜索与快捷添加 · App Picker (`⋯`)** | **智能文件夹浏览 · Folder Browser** |
 | ![RightSideDock App Picker](docs/screenshots/real-app-picker.jpg) | ![RightSideDock Folder Popover](docs/screenshots/real-folder-popover.jpg) |
 | **设置界面 · 浅色中文 (Settings Light / 中文)** | **设置界面 · 深色英文 (Settings Dark / English)** |
