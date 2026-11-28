@@ -8,6 +8,10 @@
 ![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
+| 浅色模式 · Light Mode (中文) | 深色模式 · Dark Mode (English) |
+| :---: | :---: |
+| ![RightSideDock Light Mode](docs/screenshots/light-mode.png) | ![RightSideDock Dark Mode](docs/screenshots/dark-mode.png) |
+
 ---
 
 <a id="中文介绍"></a>
