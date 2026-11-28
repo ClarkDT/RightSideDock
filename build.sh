@@ -11,7 +11,16 @@ APP=RightSideDock.app
 VERSION="$(tr -d '[:space:]' < VERSION)"
 BUNDLE_ID=com.rightsidedock.app
 
-swiftc -O ${=SWIFTC_FLAGS:-} Sources/*.swift -o RightSideDock
+# Always build native arm64 on Apple Silicon, even if invoked from a Rosetta-translated terminal.
+HOST_ARCH="$(uname -m)"
+if [[ "$HOST_ARCH" == "x86_64" && "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" == "1" ]]; then
+    HOST_ARCH="arm64"
+    ARCH_FLAGS=(-target arm64-apple-macosx13.0)
+else
+    ARCH_FLAGS=()
+fi
+
+swiftc -O "${ARCH_FLAGS[@]}" ${=SWIFTC_FLAGS:-} Sources/*.swift -o RightSideDock
 ./RightSideDock --self-test
 
 if [[ ! -f AppIcon.icns || tools/make_icon.swift -nt AppIcon.icns ]]; then
@@ -63,8 +72,7 @@ if [[ "${1:-}" == "--install" ]]; then
     open ~/Applications/"$APP"
     echo "Installed and launched ~/Applications/$APP"
 elif [[ "${1:-}" == "--release" ]]; then
-    ARCH="$(uname -m)"
-    ARCHIVE="RightSideDock-v${VERSION}-macos-${ARCH}.zip"
+    ARCHIVE="RightSideDock-v${VERSION}-macos-${HOST_ARCH}.zip"
     rm -f "$ARCHIVE"
     ditto -c -k --norsrc --keepParent "$APP" "$ARCHIVE"
     echo "Packaged release archive: $PWD/$ARCHIVE"
