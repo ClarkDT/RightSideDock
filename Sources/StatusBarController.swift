@@ -22,7 +22,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         if let button = statusItem.button {
             button.imagePosition = .imageOnly
             button.toolTip = "RightSideDock"
-            button.setAccessibilityLabel("RightSideDock 菜单栏控制")
+            button.setAccessibilityLabel(tr("RightSideDock 菜单栏控制", "RightSideDock Menu Bar Controls"))
         }
         updateIcon(for: .right)
     }
@@ -67,7 +67,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let settings = currentSettings?() ?? DockSettings()
         let collapsed = isCollapsed?() ?? false
 
-        let toggleTitle = collapsed ? "展开副 Dock" : "收起副 Dock"
+        let toggleTitle = collapsed
+            ? tr("展开副 Dock", "Show Side Dock")
+            : tr("收起副 Dock", "Hide Side Dock")
         let toggleSuffix = settings.hotkey.map { "  (\($0.displayString))" } ?? ""
         let toggleVis = menu.addItem(
             withTitle: toggleTitle + toggleSuffix,
@@ -79,14 +81,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         let addItem = menu.addItem(
-            withTitle: "添加应用 / 文件夹 / 网址…",
+            withTitle: tr("添加应用 / 文件夹 / 网址…", "Add App / Folder / URL…"),
             action: #selector(openAddClicked),
             keyEquivalent: ""
         )
         addItem.target = self
 
-        let posItem = NSMenuItem(title: "停靠位置", action: nil, keyEquivalent: "")
-        let posSubmenu = NSMenu(title: "停靠位置")
+        let posTitle = tr("停靠位置", "Dock Position")
+        let posItem = NSMenuItem(title: posTitle, action: nil, keyEquivalent: "")
+        let posSubmenu = NSMenu(title: posTitle)
         for edge in [DockEdge.left, .right] {
             let item = posSubmenu.addItem(withTitle: edge.title, action: #selector(selectEdge(_:)), keyEquivalent: "")
             item.target = self
@@ -103,22 +106,22 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         posItem.submenu = posSubmenu
         menu.addItem(posItem)
 
-        let autoHide = menu.addItem(withTitle: "自动隐藏", action: #selector(toggleAutoHideClicked), keyEquivalent: "")
+        let autoHide = menu.addItem(withTitle: tr("自动隐藏", "Auto-Hide"), action: #selector(toggleAutoHideClicked), keyEquivalent: "")
         autoHide.target = self
         autoHide.state = settings.autoHide ? .on : .off
 
         if Bundle.main.bundleIdentifier != nil {
-            let login = menu.addItem(withTitle: "登录时启动", action: #selector(toggleLoginItemClicked), keyEquivalent: "")
+            let login = menu.addItem(withTitle: tr("登录时启动", "Launch at Login"), action: #selector(toggleLoginItemClicked), keyEquivalent: "")
             login.target = self
             login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         }
 
         menu.addItem(.separator())
 
-        let prefs = menu.addItem(withTitle: "设置…", action: #selector(openPrefsClicked), keyEquivalent: ",")
+        let prefs = menu.addItem(withTitle: tr("设置…", "Settings…"), action: #selector(openPrefsClicked), keyEquivalent: ",")
         prefs.target = self
 
-        let quit = menu.addItem(withTitle: "退出 RightSideDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = menu.addItem(withTitle: tr("退出 RightSideDock", "Quit RightSideDock"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
     }
 

@@ -1,135 +1,160 @@
 # RightSideDock
 
-轻量、原生的 macOS 侧边副 Dock（纯 AppKit 编写，零第三方依赖，不占用系统主 Dock 与 ⌘Tab 切换器）。
+**[简体中文](#中文介绍) · [English](#english-documentation)**
 
-适用于将高频生产力工具（AI 助手、终端、代码编辑器、设计软件、常用项目文件夹与网址）与系统主 Dock 分离管理，随叫随到、不打断当前窗口焦点。
-
----
-
-## 核心特性
-
-- **极简毛玻璃视觉**：原生 `NSVisualEffectView (.hudWindow)` 材质，圆角与柔和投影分离渲染，不抢前台窗口键盘焦点。
-- **丰富的固定条目**：
-  - **应用程序（`.app`）**：底部 `⋯` 实时搜索（支持应用名与 Bundle ID）、从 Finder 拖入 `.app`，或**直接从 macOS 系统主 Dock 将图标拖过来“搬家”**（自动按落点槽位插入，释放主 Dock 空间）。
-  - **常用文件夹**：点击弹出轻量层级目录浏览器（支持进入子目录、`⌘+点击` 在 Finder 中定位），也可将项目文件夹直接拖到编辑器图标上打开（按住 `⌥` 拖入则固定文件夹本身）。
-  - **常用网址**：从浏览器地址栏拖入链接或通过 `⋯ → 网址…` 添加，自动生成专属图标。
-  - **分组分隔线**：随时插入、拖拽移动或拖出移除分隔线，清晰归类不同工作流。
-- **顺手的高效交互**：
-  - **直接拖拽换边与对齐**：按住副 Dock 顶部横条或任意空白处即可自由拖动（带目标边缘半透明吸附预览），松手自动平滑吸附到屏幕**左/右侧**及**偏上/居中/偏下**位置，跨屏拖放可固定到对应显示器。
-  - **清爽分层的右键菜单**：右键应用/文件夹/网址仅展示该条目的专属操作（按住 `⌥` 可将「退出」切换为「强制退出…」）；右键副 Dock 空白处或 `⋯` 展示全局菜单（含「停靠位置」快捷子菜单、自动隐藏、设置与退出）。
-  - **再次点击隐藏**：点击当前已在最前面的应用图标时自动将其隐藏（类似 `⌘H`，可在设置中开关）。
-  - **拖拽排序与拖出移除**：长按上下拖动即可丝滑重排（运行指示点同步动画）；拖出副 Dock 外松手即带消失动画移除。
-  - **拖放文件打开**：将任意文件从 Finder 拖到副 Dock 的应用图标上即可用该应用打开。
-- **零空闲轮询自动隐藏 & 全局热键**：
-  - 纯事件驱动 + 单次延迟定时器，静止时 CPU 零轮询唤醒。
-  - 内置原生 Carbon 全局热键（默认 **`⌃⌥D`**，无需授予“辅助功能”权限），一键展开固定或收起副 Dock。
-- **全方位个性化设置与备份**：
-  - 右键「设置…」支持清爽两页签管理：实时调节图标大小（`28–56 pt`）、间距、屏幕边距、悬停放大倍率。
-  - 支持停靠在**屏幕右侧 / 屏幕左侧**，垂直**偏上 / 居中 / 偏下**，以及**主显示器 / 跟随鼠标所在屏幕 / 指定显示器**。
-  - 支持将应用列表与全部参数一键**导出 / 导入为 `.json` 备份文件**，换机或分享配置即刻恢复。
-  - 支持「登录时启动」（基于 macOS 13+ `SMAppService`）。
+![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-blue)
+![Architecture](https://img.shields.io/badge/arch-Apple%20Silicon%20%7C%20Intel-success)
+![Framework](https://img.shields.io/badge/built%20with-Pure%20AppKit-orange)
+![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)
+![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ---
 
-## 系统要求
+<a id="中文介绍"></a>
 
-- macOS 13.0（Ventura）或更高版本
-- 若从源码构建：需安装 Xcode Command Line Tools（`xcode-select --install`）
+## 中文介绍
 
----
+**RightSideDock** 是一款使用 **纯原生 AppKit** 编写、**零第三方依赖** 的轻量级 macOS 悬浮侧边副 Dock（`LSUIElement` 后台辅助应用，不占用系统主 Dock 与 `⌘Tab` 应用切换器）。
 
-## 快速安装与构建
+专为高频多任务工作流打造：你可以把日常高频工具（AI 助手、终端、代码编辑器、设计工具、常用项目文件夹与快捷网址）独立固定在屏幕侧边，随手唤起而不抢夺当前窗口焦点，彻底保持系统主 Dock 的清爽。
 
-### 方式一：从源码一键构建并安装（推荐）
+### 核心亮点
+
+- **原生级通透毛玻璃质感**
+  - 采用 `NSVisualEffectView (.hudWindow)` 搭配双层光学描边（外侧微暗轮廓线 + 内侧高光折射边），自动适配浅色与深色模式。
+  - 非激活悬浮面板设计（`.nonactivatingPanel`），点击或悬停不打断当前前台窗口输入焦点。
+- **顶部常驻置顶区 + 平滑渐隐滚动区**
+  - 右键任意条目即可 **「置顶 / 取消置顶」**。置顶应用固定在顶部独立区域，上下滚动列表时始终静止清晰、不进入模糊渐隐遮罩；只有置顶分隔线下方的普通区域参与滚动与 `smoothstep` 边缘羽化渐隐。
+- **丰富的固定条目类型**
+  - **应用程序（`.app`）**：点击底部 `⋯` 实时检索（支持**中文名、英文名、全拼、拼音首字母、Bundle ID**），支持直接从搜索列表拖拽上栏连续添加，也支持从 Finder 或 **macOS 系统主 Dock 直接拖入**（拖入时自动保留主 Dock 原图标不被误删）。
+  - **智能文件夹浏览**：支持点击弹出多层级目录气泡，内置 **自动 / 列表 / 预览（3 列 QuickLook 缩略图网格）** 三种显示模式。「自动」模式会根据文件夹内图片/视频/PDF 占比与文件数量自动匹配最佳视图，也支持右键或弹窗顶部随时手动切换。
+  - **网址快捷方式 & 分组分隔线**：支持拖入浏览器链接或手动添加网址（自动绘制专属矢量图标），支持插入可拖拽的极细分组分隔线。
+- **顺手直觉的窗口与位置交互**
+  - **自由拖拽换边吸附**：按住顶部短横条或栏内空白处即可跨屏拖动，基于栏体中点实时显示半透明吸附预览，松手平滑停靠至 **左 / 右侧** 及 **偏上 / 居中 / 偏下**，支持多显示器固定或跟随鼠标屏幕。
+  - **智能窗口唤醒与隐藏**：点击已在前台的应用可快捷隐藏（类似 `⌘H`，可开关）；若目标应用窗口处于最小化状态，点击自动智能还原最小化窗口。
+  - **零空闲轮询自动隐藏 + 全局热键**：纯事件驱动 + 单次延迟定时器，静止状态 **0 CPU 轮询唤醒**；内置无需辅助功能权限的 Carbon 全局热键（默认 **`⌃⌥D`**）与顶部菜单栏快捷控制图标。
+- **中英双语实时切换 & 逐项恢复默认**
+  - 内置 **跟随系统 / 中文 / English** 三档语言切换，无需重启应用即可实时刷新全部菜单、弹窗、应用列表与设置窗口。
+  - 现代分栏卡片式「设置」窗口，每一行可调参数均配备独立的 `↺` 单项恢复默认按钮与分栏一键重置，并支持将完整布局与设置 **导出 / 导入为 `.json` 备份文件**。
+
+### 系统要求
+
+- **macOS 13.0 (Ventura)** 或更高版本（原生支持 Apple Silicon 与 Intel）
+- 从源码构建仅需安装 Xcode Command Line Tools：`xcode-select --install`
+
+### 快速安装与构建
+
+#### 方式一：下载 Release 压缩包直接运行
+前往本仓库的 **[Releases](../../releases)** 页面下载最新 `RightSideDock-v1.3.0-macos-arm64.zip`，解压后将 `RightSideDock.app` 拖入 `~/Applications` 或 `/Applications` 即可。
+
+> **首次打开提示（Gatekeeper）**
+> 本开源项目采用本地 Ad-hoc 签名（未绑定付费 Apple Developer ID 公证）。若首次打开提示“无法验证开发者 / 已损坏”，在终端执行一次以下命令即可正常打开：
+> ```bash
+> xattr -cr /Applications/RightSideDock.app   # 若放在 ~/Applications 请替换为对应路径
+> open /Applications/RightSideDock.app
+> ```
+
+#### 方式二：从源码一键编译安装（推荐）
 
 ```bash
-git clone <repo-url> RightSideDock
+git clone https://github.com/ClarkDT/RightSideDock.git
 cd RightSideDock
 ./build.sh --install
 ```
 
-该脚本会：
-1. 编译 `Sources/*.swift` 并运行内置 `--self-test` 自测套件；
-2. 自动绘制并生成多分辨率 `AppIcon.icns`；
-3. 组装并签名 `RightSideDock.app`，复制到 `~/Applications/RightSideDock.app` 后自动启动。
+`build.sh` 会自动完成原生架构编译、运行 80+ 项无界面自动化自测（`--self-test`）、矢量绘制生成 `AppIcon.icns`、组装签名 `RightSideDock.app` 并安装至 `~/Applications` 启动。
 
-### 方式二：打包分享给朋友（生成 `.zip` 发行包）
+### 常用操作速查
+
+| 操作 | 说明 |
+| --- | --- |
+| 点击底部 `⋯` | 搜索添加应用（支持中英/拼音，可点击或连续拖拽上栏）、添加文件夹/网址/分隔线、打开设置 |
+| 右键任意图标 → `置顶 / 取消置顶` | 将高频条目锁定在副 Dock 最上方常驻置顶区（不随下方列表滚动） |
+| 右键文件夹 → `显示模式` | 在 **自动 / 列表 / 预览（缩略图网格）** 之间切换并持久化 |
+| 按快捷键 `⌃⌥D` | 全局一键展开 / 收起副 Dock（可在设置中自定义录制或清除） |
+| 按住顶部横条或空白处拖动 | 将副 Dock 吸附到屏幕左/右侧、偏上/居中/偏下或另一块显示器 |
+| 从系统主 Dock 拖图标到副 Dock | 将应用复制到副 Dock 指定槽位，同时自动保留主 Dock 原图标 |
+| 从 Finder 拖文件到应用图标上 | 使用对应应用打开该文件（按住 `⌥` 拖入文件夹则固定文件夹本身） |
+| 将图标拖出副 Dock 外松手 | 带消失动画从副 Dock 移除该条目 |
+
+---
+
+<a id="english-documentation"></a>
+
+## English Documentation
+
+**RightSideDock** is a lightweight, native floating side Dock for macOS built entirely with **pure AppKit and zero external dependencies**. Running as a clean background accessory app (`LSUIElement`), it stays out of your native macOS Dock and `⌘Tab` switcher while keeping your most-used apps, project folders, and web links one click away.
+
+### Key Features
+
+- **Native Translucent Glass Aesthetics**
+  - Crafted with `NSVisualEffectView (.hudWindow)` and a dual-rim optical border (subtle outer dark keyline + inner specular highlight) that adapts seamlessly to Light and Dark Mode.
+  - Non-activating floating panel (`.nonactivatingPanel`) — hovering or clicking never steals keyboard focus from your active window until needed.
+- **Frozen Top Pinned Zone + Feathered Scroll Viewport**
+  - Right-click any item to **Pin to Top / Unpin**. Pinned items stay locked in a stationary header above a subtle hairline divider, never scrolling away or entering the fade mask, while unpinned items below scroll smoothly with 8-stop `smoothstep` optical edge feathering.
+- **Versatile Pinned Entries**
+  - **Applications (`.app`)**: Click `⋯` to search installed apps instantly (by English name, localized Chinese name, Pinyin/initials, or Bundle ID), click or drag multiple apps straight onto specific Dock slots, drag `.app` bundles from Finder, or **drag directly out of the macOS main Dock** (preserving your original main Dock icon intact).
+  - **Smart Folder Browser**: Click any pinned folder to browse subdirectories in a lightweight popover supporting **Auto / List / Grid (QuickLook Thumbnails)** modes. *Auto* mode intelligently selects Grid preview for media-rich or compact folders and List mode for large project directories.
+  - **Web URLs & Section Dividers**: Drag URLs from your browser or add custom links with auto-generated monogram icons, and organize workflows with draggable hairline dividers.
+- **Fluid Positioning & Window Management**
+  - **Drag-to-Snap Positioning**: Grab the top handle or empty space to drag the Dock across monitors; snaps smoothly to **Left / Right Edge** and **Top / Center / Bottom** alignment based on the bar's midpoint with a live translucent preview.
+  - **Smart Click-to-Hide & Unminimize**: Click the active frontmost app to hide it (`⌘H`-style, configurable), or click an app with minimized windows to automatically restore a minimized window.
+  - **Zero-Polling Auto-Hide & Global Shortcut**: Event-driven edge reveal with a one-shot timer (**0% idle CPU polling**), paired with a permission-free Carbon global shortcut (**`⌃⌥D`** by default) and a mirrored menu bar status icon.
+- **Live Bilingual UI (`English` / `中文` / `System`) & Per-Parameter Reset**
+  - Switch between **System**, **中文**, and **English** live inside Settings — menus, popovers, app names, and the Settings window update instantaneously without restarting.
+  - Every adjustable slider, toggle, and selector features its own inline **Reset to Default (`↺`)** button alongside one-click page resets and portable **JSON Export / Import** backups.
+
+### Requirements
+
+- **macOS 13.0 (Ventura)** or later (Universal compatible: native Apple Silicon `arm64` & Intel `x86_64`)
+- Xcode Command Line Tools (`xcode-select --install`) if building from source
+
+### Installation & Building from Source
 
 ```bash
+# Clone, compile, run 80+ self-tests, bundle RightSideDock.app, install to ~/Applications & launch:
+git clone https://github.com/ClarkDT/RightSideDock.git
+cd RightSideDock
+./build.sh --install
+
+# Package a distributable .zip archive for Releases:
 ./build.sh --release
 ```
 
-会在项目根目录生成 `RightSideDock-v<版本号>-macos-<架构>.zip`，可直接发给朋友或上传至 GitHub Releases。
-
-> **给朋友安装时的首次打开提示（Gatekeeper）**
-> 本项目默认使用本地 Ad-hoc 签名，未绑定付费 Apple Developer 证书公证。朋友下载解压后若遇到系统提示“无法验证开发者 / 已损坏”，只需将 `RightSideDock.app` 放入 `~/Applications` 或 `/Applications` 后在终端执行一次：
+> **Note on macOS Gatekeeper (Prebuilt Release ZIP)**
+> Release builds are ad-hoc signed without a paid Apple Developer ID notarization. If macOS displays an unverified developer prompt on first launch, run once in Terminal:
 > ```bash
 > xattr -cr ~/Applications/RightSideDock.app
 > open ~/Applications/RightSideDock.app
 > ```
-> 或在「系统设置 → 隐私与安全性」底部点击「仍要打开」即可。
 
----
-
-## 常用操作速查
-
-| 操作 | 说明 |
-| --- | --- |
-| 点击底部 `⋯` | 搜索添加应用、添加文件夹、添加网址、添加分隔线、打开设置 |
-| 按快捷键 `⌃⌥D` | 全局展开 / 收起副 Dock（可在「设置…」中录制新热键或清除） |
-| 按住顶部横条或空白处拖动 | 将副 Dock 直接移到屏幕左/右侧、偏上/居中/偏下或另一块显示器 |
-| 拖拽图标上下移动 | 调整排列顺序 |
-| 将图标拖出副 Dock 外松手 | 从副 Dock 移除该条目 |
-| 从 Finder 拖文件到应用图标上 | 使用对应应用打开该文件 |
-| 从系统主 Dock 拖图标到副 Dock 松手 | 将应用/文件夹/网址直接移入副 Dock 指定槽位（首次拖入会引导开启「辅助功能」权限） |
-| 从 Finder 拖入 `.app` / 浏览器拖入网址 | 直接插入到副 Dock 对应槽位 |
-| 按住 `⌥` 从 Finder 拖入文件夹（或拖到空白处） | 将文件夹固定到副 Dock |
-| 右键点击某个图标 | 打开/浏览、显示/隐藏/置于前台、退出（按住 `⌥` 强制退出）、移除等条目专属操作 |
-| 右键点击空白处或 `⋯` | 添加条目、切换停靠位置、自动隐藏、开机自启、打开设置、退出副 Dock |
-
----
-
-## 项目结构
+### Project Architecture
 
 ```text
 RightSideDock/
-├── VERSION                      # 单一版本号源（供 build.sh 与运行时校验）
-├── build.sh                     # 编译、自测、图标生成、.app 打包与安装/发布脚本
+├── VERSION                             # Single source of truth for app version
+├── build.sh                            # Native build, self-test runner, icon generator & packager
 ├── Sources/
-│   ├── main.swift               # 入口参数处理、AppDelegate、多屏与侧边定位、自适应监听
-│   ├── DockModels.swift         # 条目模型（应用/文件夹/网址/分隔线）与旧版配置兼容解码
-│   ├── DockSettings.swift       # 外观/位置/自动隐藏/热键配置模型与 JSON 导入导出备份
-│   ├── DockStore.swift          # UserDefaults 持久化存储、已安装应用扫描与目录变更监听
-│   ├── DockVisibility.swift     # 自动隐藏与热键锁定纯状态机
-│   ├── DockViews.swift          # 毛玻璃悬浮面板、条目按钮、拖拽交互与上下文菜单
-│   ├── PreferencesWindow.swift  # 原生图形化「设置…」窗口与备份入口
-│   ├── AppFocus.swift           # 非激活面板与设置窗口的前后台焦点切换/归还辅助
-│   ├── SystemDockDrag.swift     # 系统主 Dock 图标拖入识别（AXUIElement + 零开销按下过滤）
-│   ├── AccessibilityGuideWindow.swift # 带可拖拽应用图标的悬浮「辅助功能」授权向导窗口
-│   ├── StatusBarController.swift # 顶部系统菜单栏模板小图标与快捷控制菜单
-│   ├── AppPicker.swift          # 「+」应用实时搜索（中英/拼音）与快捷添加弹窗
-│   ├── FolderPopover.swift      # 固定文件夹的层级目录浏览弹窗
-│   ├── HotKeyManager.swift      # Carbon 全局热键注册与快捷键录制按钮
-│   └── SelfTest.swift           # 无界面自动化逻辑自测套件（`./RightSideDock --self-test`）
+│   ├── main.swift                      # Entry point, AppDelegate, multi-monitor positioning & auto-hide
+│   ├── Localization.swift              # Zero-dependency live English / Simplified Chinese localization
+│   ├── DockModels.swift                # Entry models (app / folder / URL / divider / pinned / folder mode)
+│   ├── DockSettings.swift              # Appearance, position, hotkey settings & JSON backup codec
+│   ├── DockStore.swift                 # UserDefaults persistence, bilingual app scanner & directory watcher
+│   ├── DockVisibility.swift            # Pure event-driven auto-hide & hotkey pin state machine
+│   ├── DockViews.swift                 # Translucent glass panel, frozen pinned zone, scroll feathering & menus
+│   ├── PreferencesWindow.swift         # Split-sidebar Settings window with live language & per-row resets
+│   ├── AppFocus.swift                  # Non-activating focus management & background window z-order lock
+│   ├── SystemDockDrag.swift            # macOS main Dock drag-in monitor (retains original main Dock tile)
+│   ├── AccessibilityGuideWindow.swift  # Drag-and-drop Accessibility onboarding assistant
+│   ├── StatusBarController.swift       # Adaptive menu bar template icon & quick controls
+│   ├── AppPicker.swift                 # Instant app search popover with multi-item drag-to-Dock
+│   ├── FolderPopover.swift             # Hierarchical folder popover with Auto / List / QuickLook Grid modes
+│   ├── HotKeyManager.swift             # Carbon RegisterEventHotKey manager & shortcut recorder control
+│   └── SelfTest.swift                  # Automated headless test suite (`./RightSideDock --self-test`)
 └── tools/
-    └── make_icon.swift          # 纯代码矢量绘制生成 AppIcon.icns
+    └── make_icon.swift                 # Procedural vector generator for AppIcon.icns
 ```
 
----
+## License
 
-## 开发与自测
-
-```bash
-# 仅构建并运行全部自测
-./build.sh
-
-# 单独运行自测或查看版本
-./RightSideDock --self-test
-./RightSideDock --version
-```
-
----
-
-## 许可证
-
-[MIT License](LICENSE)
+Released under the [MIT License](LICENSE).

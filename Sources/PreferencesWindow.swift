@@ -113,9 +113,9 @@ private final class InlineResetButton: NSButton {
         isBordered = false
         translatesAutoresizingMaskIntoConstraints = false
         layer?.cornerRadius = 5
-        toolTip = "恢复默认（\(defaultHint)）"
+        toolTip = tr("恢复默认（\(defaultHint)）", "Reset to default (\(defaultHint))")
 
-        if let sym = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: "恢复默认") {
+        if let sym = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: tr("恢复默认", "Reset")) {
             image = sym.withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
         } else {
             title = "↺"
@@ -254,19 +254,23 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
         var sidebarTitle: String {
             switch self {
-            case .appearance: return "外观与尺寸"
-            case .position: return "位置与屏幕"
-            case .interaction: return "交互与热键"
-            case .backup: return "备份与关于"
+            case .appearance: return tr("外观与语言", "Appearance")
+            case .position: return tr("位置与屏幕", "Position")
+            case .interaction: return tr("交互与热键", "Interaction")
+            case .backup: return tr("备份与关于", "Backup & About")
             }
         }
 
         var headerSubtitle: String {
             switch self {
-            case .appearance: return "调节图标大小、间距、边距以及鼠标悬停放大比例"
-            case .position: return "选择副 Dock 停靠方向与目标显示器，也可直接拖拽栏体换边"
-            case .interaction: return "配置边缘自动隐藏、点击隐藏、主 Dock 拖入权限与全局快捷键"
-            case .backup: return "导出或恢复完整配置文件，或重置外观与交互参数"
+            case .appearance:
+                return tr("切换中英界面语言，调节图标大小、间距、边距及悬停放大比例", "Switch UI language, adjust icon size, spacing, margin, and hover scale")
+            case .position:
+                return tr("选择副 Dock 停靠方向与目标显示器，也可直接拖拽栏体换边", "Choose Dock edge and target display, or drag the Dock bar directly")
+            case .interaction:
+                return tr("配置边缘自动隐藏、点击隐藏、主 Dock 拖入权限与全局快捷键", "Configure auto-hide, click-to-hide, main Dock drag-in, and global shortcut")
+            case .backup:
+                return tr("导出或恢复完整配置文件，或重置外观与交互参数", "Export or restore full configuration, or reset visual parameters")
             }
         }
 
@@ -281,7 +285,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private enum ResetField: Int, CaseIterable {
-        case iconSize = 1
+        case language = 1
+        case iconSize
         case iconSpacing
         case edgeMargin
         case hoverScale
@@ -308,10 +313,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private var inlineResetButtons: [ResetField: InlineResetButton] = [:]
     private let headerTitleField = NSTextField(labelWithString: "")
     private let headerSubtitleField = NSTextField(labelWithString: "")
-    private let sectionResetButton = NSButton(title: "恢复默认", target: nil, action: nil)
-    private let defaultHKBtn = NSButton(title: "恢复默认", target: nil, action: nil)
+    private let sectionResetButton = NSButton(title: "", target: nil, action: nil)
+    private let defaultHKBtn = NSButton(title: "", target: nil, action: nil)
 
-    // Appearance controls
+    // Appearance & Language controls
+    private let languageSegment = NSSegmentedControl(labels: ["", "", ""], trackingMode: .selectOne, target: nil, action: nil)
     private let iconSizeSlider = NSSlider(value: 38, minValue: 28, maxValue: 56, target: nil, action: nil)
     private let iconSizeLabel = NSTextField(labelWithString: "")
 
@@ -363,12 +369,12 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         self.onOpenAccessibilityGuide = onOpenAccessibilityGuide
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 650, height: 460),
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 484),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        win.title = "RightSideDock 设置"
+        win.title = tr("RightSideDock 设置", "RightSideDock Settings")
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
@@ -389,8 +395,36 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     func refresh(with updated: DockSettings) {
+        let langChanged = updated.language != settings.language
         settings = updated
+        if langChanged {
+            rebuildForLanguageChange(with: updated)
+        } else {
+            syncControls()
+        }
+    }
+
+    func rebuildForLanguageChange(with updated: DockSettings) {
+        settings = updated
+        guard let win = window else { return }
+        let activeSection = currentSection
+        recorderButton.stopRecording()
+        navItems.removeAll()
+        sectionPanes.removeAll()
+        inlineResetButtons.removeAll()
+        for view in [headerTitleField, headerSubtitleField, sectionResetButton,
+                     languageSegment, iconSizeSlider, iconSizeLabel, spacingSlider, spacingLabel,
+                     marginSlider, marginLabel, hoverSlider, hoverLabel,
+                     edgeSegment, alignSegment, screenPopup,
+                     autoHideSwitch, delaySlider, delayLabel, durationSlider, durationLabel,
+                     triggerSlider, triggerLabel, clickToHideSwitch, dockDragStatusLabel,
+                     dockDragAuthButton, recorderButton, defaultHKBtn] {
+            view.removeFromSuperview()
+        }
+        win.title = tr("RightSideDock 设置", "RightSideDock Settings")
+        buildSplitLayout(in: win)
         syncControls()
+        selectSection(activeSection)
     }
 
     func present(restoringFocusTo previous: NSRunningApplication? = nil) {
@@ -420,7 +454,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Modern Split-Sidebar Layout
 
     private func buildSplitLayout(in win: NSWindow) {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 650, height: 460))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 660, height: 484))
 
         // Left frosted sidebar
         let sidebar = NSVisualEffectView()
@@ -488,9 +522,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         headerSubtitleField.textColor = .secondaryLabelColor
         headerSubtitleField.translatesAutoresizingMaskIntoConstraints = false
 
+        sectionResetButton.title = tr("恢复默认", "Reset Page")
         sectionResetButton.bezelStyle = .rounded
         sectionResetButton.controlSize = .small
-        sectionResetButton.toolTip = "将当前页面的所有可调节参数恢复为默认值"
+        sectionResetButton.toolTip = tr("将当前页面的所有可调节参数恢复为默认值", "Reset all adjustable parameters on this page to defaults")
         sectionResetButton.target = self
         sectionResetButton.action = #selector(resetCurrentSectionClicked)
         sectionResetButton.translatesAutoresizingMaskIntoConstraints = false
@@ -565,11 +600,53 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
     private func buildAppearanceSection() -> NSView {
         let stack = makeBodyStack()
+
+        for (idx, lang) in AppLanguage.allCases.enumerated() {
+            languageSegment.setLabel(lang.segmentTitle, forSegment: idx)
+        }
+        languageSegment.target = self
+        languageSegment.action = #selector(languageEdited)
+
+        let langCard = ModernSettingsCard(rows: [
+            controlRow(
+                tr("界面语言", "Language"),
+                subtitle: tr("实时切换副 Dock 菜单、弹窗与设置界面语言", "Switch menus, popovers, and Settings language immediately"),
+                control: languageSegment,
+                reset: (.language, tr("跟随系统", "System"))
+            )
+        ])
+        stack.addArrangedSubview(langCard)
+        langCard.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
         let card = ModernSettingsCard(rows: [
-            sliderRow("图标大小", subtitle: "副 Dock 内单个应用图标尺寸（28–56 pt）", slider: iconSizeSlider, readout: iconSizeLabel, reset: (.iconSize, "38 pt")),
-            sliderRow("图标间距", subtitle: "相邻两个图标之间的留白距离", slider: spacingSlider, readout: spacingLabel, reset: (.iconSpacing, "11 pt")),
-            sliderRow("屏幕边距", subtitle: "副 Dock 面板距离屏幕物理边缘的间隙", slider: marginSlider, readout: marginLabel, reset: (.edgeMargin, "16 pt")),
-            sliderRow("悬停放大", subtitle: "鼠标移到图标上时的弹性放大比例", slider: hoverSlider, readout: hoverLabel, reset: (.hoverScale, "1.22×"))
+            sliderRow(
+                tr("图标大小", "Icon Size"),
+                subtitle: tr("副 Dock 内单个应用图标尺寸（28–56 pt）", "Individual app icon dimension inside Side Dock (28–56 pt)"),
+                slider: iconSizeSlider,
+                readout: iconSizeLabel,
+                reset: (.iconSize, "38 pt")
+            ),
+            sliderRow(
+                tr("图标间距", "Icon Spacing"),
+                subtitle: tr("相邻两个图标之间的留白距离", "Vertical gap between adjacent icons"),
+                slider: spacingSlider,
+                readout: spacingLabel,
+                reset: (.iconSpacing, "11 pt")
+            ),
+            sliderRow(
+                tr("屏幕边距", "Screen Margin"),
+                subtitle: tr("副 Dock 面板距离屏幕物理边缘的间隙", "Distance between Side Dock and screen edge"),
+                slider: marginSlider,
+                readout: marginLabel,
+                reset: (.edgeMargin, "16 pt")
+            ),
+            sliderRow(
+                tr("悬停放大", "Hover Magnification"),
+                subtitle: tr("鼠标移到图标上时的弹性放大比例", "Scale factor when hovering over an icon"),
+                slider: hoverSlider,
+                readout: hoverLabel,
+                reset: (.hoverScale, "1.22×")
+            )
         ])
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -578,10 +655,17 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
     private func buildPositionSection() -> NSView {
         let stack = makeBodyStack()
+        edgeSegment.setLabel(tr("右侧", "Right"), forSegment: 0)
+        edgeSegment.setLabel(tr("左侧", "Left"), forSegment: 1)
         edgeSegment.target = self
         edgeSegment.action = #selector(positionEdited)
+
+        alignSegment.setLabel(tr("偏上", "Top"), forSegment: 0)
+        alignSegment.setLabel(tr("居中", "Center"), forSegment: 1)
+        alignSegment.setLabel(tr("偏下", "Bottom"), forSegment: 2)
         alignSegment.target = self
         alignSegment.action = #selector(positionEdited)
+
         screenPopup.target = self
         screenPopup.action = #selector(screenEdited)
         screenPopup.controlSize = .regular
@@ -590,9 +674,24 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         rebuildScreenPopup()
 
         let card = ModernSettingsCard(rows: [
-            controlRow("停靠侧边", subtitle: "直接按住副 Dock 顶部横条或空白处拖动也可换边", control: edgeSegment, reset: (.edge, "右侧")),
-            controlRow("垂直对齐", subtitle: "拖动松手时会根据整个栏体的中点自动吸附", control: alignSegment, reset: (.verticalAlignment, "居中")),
-            controlRow("目标显示器", subtitle: "多屏环境下固定在某块屏幕或跟随光标切换", control: screenPopup, reset: (.screenMode, "主显示器"))
+            controlRow(
+                tr("停靠侧边", "Dock Edge"),
+                subtitle: tr("直接按住副 Dock 顶部横条或空白处拖动也可换边", "Or drag the top handle / empty background directly to switch sides"),
+                control: edgeSegment,
+                reset: (.edge, tr("右侧", "Right"))
+            ),
+            controlRow(
+                tr("垂直对齐", "Vertical Alignment"),
+                subtitle: tr("拖动松手时会根据整个栏体的中点自动吸附", "Snaps automatically by the Dock bar's midpoint when dragged"),
+                control: alignSegment,
+                reset: (.verticalAlignment, tr("居中", "Center"))
+            ),
+            controlRow(
+                tr("目标显示器", "Target Display"),
+                subtitle: tr("多屏环境下固定在某块屏幕或跟随光标切换", "Pin to a specific monitor or follow the mouse cursor"),
+                control: screenPopup,
+                reset: (.screenMode, tr("主显示器", "Primary Display"))
+            )
         ])
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -611,6 +710,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         clickToHideSwitch.action = #selector(switchEdited)
 
         dockDragStatusLabel.font = .systemFont(ofSize: 12)
+        dockDragAuthButton.title = tr("开启…", "Enable…")
         dockDragAuthButton.bezelStyle = .rounded
         dockDragAuthButton.controlSize = .small
         dockDragAuthButton.target = self
@@ -620,36 +720,53 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         dockDragControl.alignment = .centerY
 
         recorderButton.controlSize = .small
+        recorderButton.refreshLabel()
         recorderButton.onChange = { [weak self] newBinding in
             guard let self else { return }
             self.settings.hotkey = newBinding
             self.publishChange()
         }
+        defaultHKBtn.title = tr("恢复默认", "Reset")
         defaultHKBtn.target = self
         defaultHKBtn.action = #selector(resetDefaultHotkey)
         defaultHKBtn.bezelStyle = .rounded
         defaultHKBtn.controlSize = .small
-        defaultHKBtn.toolTip = "恢复默认快捷键（⌃⌥D）"
-        let clearHKBtn = NSButton(title: "清除", target: self, action: #selector(clearHotkey))
+        defaultHKBtn.toolTip = tr("恢复默认快捷键（⌃⌥D）", "Reset to default shortcut (⌃⌥D)")
+        let clearHKBtn = NSButton(title: tr("清除", "Clear"), target: self, action: #selector(clearHotkey))
         clearHKBtn.bezelStyle = .rounded
         clearHKBtn.controlSize = .small
         let hkStack = NSStackView(views: [recorderButton, defaultHKBtn, clearHKBtn])
         hkStack.spacing = 5
         hkStack.alignment = .centerY
 
+        let unitSec = tr("秒", "s")
         let card1 = ModernSettingsCard(rows: [
-            controlRow("边缘自动隐藏", subtitle: "移近屏幕边缘自动展开，静止零轮询", control: autoHideSwitch, reset: (.autoHide, "关")),
-            sliderRow("收起延迟", subtitle: nil, slider: delaySlider, readout: delayLabel, reset: (.collapseDelay, "0.35 秒")),
-            sliderRow("动画时长", subtitle: nil, slider: durationSlider, readout: durationLabel, reset: (.animationDuration, "0.18 秒")),
-            sliderRow("感应区宽度", subtitle: nil, slider: triggerSlider, readout: triggerLabel, reset: (.edgeTriggerWidth, "6 pt"))
+            controlRow(
+                tr("边缘自动隐藏", "Auto-Hide at Screen Edge"),
+                subtitle: tr("移近屏幕边缘自动展开，静止零轮询", "Slide out near screen edge; zero idle CPU polling"),
+                control: autoHideSwitch,
+                reset: (.autoHide, tr("关", "Off"))
+            ),
+            sliderRow(tr("收起延迟", "Hide Delay"), subtitle: nil, slider: delaySlider, readout: delayLabel, reset: (.collapseDelay, "0.35 \(unitSec)")),
+            sliderRow(tr("动画时长", "Animation Duration"), subtitle: nil, slider: durationSlider, readout: durationLabel, reset: (.animationDuration, "0.18 \(unitSec)")),
+            sliderRow(tr("感应区宽度", "Edge Trigger Width"), subtitle: nil, slider: triggerSlider, readout: triggerLabel, reset: (.edgeTriggerWidth, "6 pt"))
         ])
         stack.addArrangedSubview(card1)
         card1.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         let card2 = ModernSettingsCard(rows: [
-            controlRow("再次点击隐藏前台应用", subtitle: "类似 ⌘H 快捷收起当前最前窗口", control: clickToHideSwitch, reset: (.clickActiveToHide, "开")),
-            controlRow("从系统主 Dock 拖入", subtitle: "辅助功能授权状态", control: dockDragControl),
-            controlRow("展开 / 收起快捷键", subtitle: nil, control: hkStack)
+            controlRow(
+                tr("再次点击隐藏前台应用", "Click Active App to Hide"),
+                subtitle: tr("类似 ⌘H 快捷收起当前最前窗口", "Quickly hide frontmost app windows like ⌘H"),
+                control: clickToHideSwitch,
+                reset: (.clickActiveToHide, tr("开", "On"))
+            ),
+            controlRow(
+                tr("从系统主 Dock 拖入", "Drag from macOS Main Dock"),
+                subtitle: tr("辅助功能授权状态（拖入时自动保留主 Dock 原图标）", "Accessibility status (keeps original icon in main Dock)"),
+                control: dockDragControl
+            ),
+            controlRow(tr("展开 / 收起快捷键", "Toggle Visibility Shortcut"), subtitle: nil, control: hkStack)
         ])
         stack.addArrangedSubview(card2)
         card2.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -659,28 +776,43 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private func buildBackupSection() -> NSView {
         let stack = makeBodyStack()
 
-        let exportBtn = NSButton(title: "导出 JSON…", target: self, action: #selector(exportClicked))
+        let exportBtn = NSButton(title: tr("导出 JSON…", "Export JSON…"), target: self, action: #selector(exportClicked))
         exportBtn.bezelStyle = .rounded
         exportBtn.controlSize = .small
 
-        let importBtn = NSButton(title: "导入 JSON…", target: self, action: #selector(importClicked))
+        let importBtn = NSButton(title: tr("导入 JSON…", "Import JSON…"), target: self, action: #selector(importClicked))
         importBtn.bezelStyle = .rounded
         importBtn.controlSize = .small
 
-        let resetBtn = NSButton(title: "恢复默认参数", target: self, action: #selector(resetDefaultsClicked))
+        let resetBtn = NSButton(title: tr("恢复默认参数", "Reset All Settings"), target: self, action: #selector(resetDefaultsClicked))
         resetBtn.bezelStyle = .rounded
         resetBtn.controlSize = .small
 
         let card = ModernSettingsCard(rows: [
-            controlRow("导出配置文件", subtitle: "备份当前所有固定条目与视觉/交互设置", control: exportBtn),
-            controlRow("导入配置文件", subtitle: "从备份 JSON 一键还原你的副 Dock 布局", control: importBtn),
-            controlRow("重置外观与交互参数", subtitle: "恢复默认尺寸与动画，不会清空已固定应用", control: resetBtn)
+            controlRow(
+                tr("导出配置文件", "Export Configuration"),
+                subtitle: tr("备份当前所有固定条目与视觉/交互设置", "Back up all pinned items and appearance/interaction settings"),
+                control: exportBtn
+            ),
+            controlRow(
+                tr("导入配置文件", "Import Configuration"),
+                subtitle: tr("从备份 JSON 一键还原你的副 Dock 布局", "Restore your Side Dock layout and preferences from JSON"),
+                control: importBtn
+            ),
+            controlRow(
+                tr("重置外观与交互参数", "Reset Visual & Interaction Settings"),
+                subtitle: tr("恢复默认尺寸与动画，不会清空已固定应用", "Restore default metrics without removing pinned items"),
+                control: resetBtn
+            )
         ])
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? appDefaultVersion
-        let about = NSTextField(labelWithString: "RightSideDock v\(version) · 原生 AppKit 构建")
+        let about = NSTextField(labelWithString: tr(
+            "RightSideDock v\(version) · 纯原生 AppKit 构建",
+            "RightSideDock v\(version) · Pure Native AppKit"
+        ))
         about.font = .systemFont(ofSize: 11)
         about.textColor = .tertiaryLabelColor
         stack.addArrangedSubview(about)
@@ -813,8 +945,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private func rebuildScreenPopup() {
         screenPopup.removeAllItems()
         screenChoices = [.primary, .mouse]
-        screenPopup.addItem(withTitle: "主显示器")
-        screenPopup.addItem(withTitle: "跟随鼠标屏幕")
+        screenPopup.addItem(withTitle: tr("主显示器", "Primary Display"))
+        screenPopup.addItem(withTitle: tr("跟随鼠标屏幕", "Follow Mouse Screen"))
 
         for screen in NSScreen.screens {
             if let id = screen.displayID {
@@ -829,11 +961,16 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
                return false
            }) {
             screenChoices.append(.specific(displayID: savedID, name: savedName))
-            screenPopup.addItem(withTitle: "\(savedName)（未连接）")
+            screenPopup.addItem(withTitle: "\(savedName)\(tr("（未连接）", " (Disconnected)"))")
         }
     }
 
     private func syncControls() {
+        if let langIdx = AppLanguage.allCases.firstIndex(of: settings.language) {
+            languageSegment.selectedSegment = langIdx
+        } else {
+            languageSegment.selectedSegment = 0
+        }
         iconSizeSlider.doubleValue = Double(settings.iconSize)
         spacingSlider.doubleValue = Double(settings.iconSpacing)
         marginSlider.doubleValue = Double(settings.edgeMargin)
@@ -879,29 +1016,35 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
     private func updateAccessibilityStatusUI() {
         if SystemDockDragMonitor.isAccessibilityTrusted {
-            dockDragStatusLabel.stringValue = "✓ 已授权"
+            dockDragStatusLabel.stringValue = tr("✓ 已授权", "✓ Granted")
             dockDragStatusLabel.textColor = .systemGreen
             dockDragAuthButton.isHidden = true
         } else {
-            dockDragStatusLabel.stringValue = "未授权"
+            dockDragStatusLabel.stringValue = tr("未授权", "Not Granted")
             dockDragStatusLabel.textColor = .tertiaryLabelColor
             dockDragAuthButton.isHidden = false
         }
     }
 
     private func updateReadoutLabels() {
+        let sec = tr("秒", "s")
         iconSizeLabel.stringValue = "\(Int(round(settings.iconSize))) pt"
         spacingLabel.stringValue = "\(Int(round(settings.iconSpacing))) pt"
         marginLabel.stringValue = "\(Int(round(settings.edgeMargin))) pt"
         hoverLabel.stringValue = String(format: "%.2f×", settings.hoverScale)
-        delayLabel.stringValue = String(format: "%.2f 秒", settings.collapseDelay)
-        durationLabel.stringValue = String(format: "%.2f 秒", settings.animationDuration)
+        delayLabel.stringValue = String(format: "%.2f %@", settings.collapseDelay, sec)
+        durationLabel.stringValue = String(format: "%.2f %@", settings.animationDuration, sec)
         triggerLabel.stringValue = "\(Int(round(settings.edgeTriggerWidth))) pt"
     }
 
     private func publishChange(syncUI: Bool = true) {
         settings.clamp()
-        if syncUI {
+        let oldLangPref = L10n.preference
+        L10n.preference = settings.language
+        let didSwitchLang = (oldLangPref != settings.language)
+        if didSwitchLang {
+            rebuildForLanguageChange(with: settings)
+        } else if syncUI {
             syncControls()
         } else {
             updateReadoutLabels()
@@ -917,7 +1060,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         let def = DockSettings()
         switch Section(rawValue: sectionRawValue) {
         case .appearance:
-            return settings.iconSize != def.iconSize
+            return settings.language != def.language
+                || settings.iconSize != def.iconSize
                 || settings.iconSpacing != def.iconSpacing
                 || settings.edgeMargin != def.edgeMargin
                 || abs(settings.hoverScale - def.hoverScale) > 0.001
@@ -940,6 +1084,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private func isFieldModified(_ field: ResetField) -> Bool {
         let def = DockSettings()
         switch field {
+        case .language: return settings.language != def.language
         case .iconSize: return settings.iconSize != def.iconSize
         case .iconSpacing: return settings.iconSpacing != def.iconSpacing
         case .edgeMargin: return settings.edgeMargin != def.edgeMargin
@@ -968,6 +1113,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         guard let field = ResetField(rawValue: sender.tag) else { return }
         let def = DockSettings()
         switch field {
+        case .language: settings.language = def.language
         case .iconSize: settings.iconSize = def.iconSize
         case .iconSpacing: settings.iconSpacing = def.iconSpacing
         case .edgeMargin: settings.edgeMargin = def.edgeMargin
@@ -988,6 +1134,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         let def = DockSettings()
         switch currentSection {
         case .appearance:
+            settings.language = def.language
             settings.iconSize = def.iconSize
             settings.iconSpacing = def.iconSpacing
             settings.edgeMargin = def.edgeMargin
@@ -1010,6 +1157,15 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     }
 
     // MARK: Actions
+
+    @objc private func languageEdited() {
+        let idx = languageSegment.selectedSegment
+        guard AppLanguage.allCases.indices.contains(idx) else { return }
+        let chosen = AppLanguage.allCases[idx]
+        guard settings.language != chosen else { return }
+        settings.language = chosen
+        publishChange()
+    }
 
     @objc private func sliderEdited() {
         let previous = settings

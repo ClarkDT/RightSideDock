@@ -7,8 +7,8 @@ enum DockEdge: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .right: return "屏幕右侧"
-        case .left: return "屏幕左侧"
+        case .right: return tr("屏幕右侧", "Right Edge")
+        case .left: return tr("屏幕左侧", "Left Edge")
         }
     }
 }
@@ -20,9 +20,9 @@ enum DockVerticalAlignment: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .top: return "偏上"
-        case .center: return "垂直居中"
-        case .bottom: return "偏下"
+        case .top: return tr("偏上", "Top")
+        case .center: return tr("垂直居中", "Center")
+        case .bottom: return tr("偏下", "Bottom")
         }
     }
 }
@@ -44,7 +44,7 @@ enum DockScreenMode: Codable, Equatable {
             self = .mouse
         case "specific":
             let id = try c.decode(UInt32.self, forKey: .displayID)
-            let name = try c.decodeIfPresent(String.self, forKey: .name) ?? "显示器"
+            let name = try c.decodeIfPresent(String.self, forKey: .name) ?? tr("显示器", "Display")
             self = .specific(displayID: id, name: name)
         default:
             self = .primary
@@ -166,9 +166,11 @@ struct HotkeyBinding: Codable, Equatable {
 
 /// User-configurable appearance, positioning, auto-hide, and interaction settings.
 /// Defaults match the Stage A visual contract (38pt icon, 11pt spacing, 16pt margin, 1.22x hover).
-struct DockSettings: Codable, Equatable {
+struct DockSettings: Equatable {
     static let settingsKey = "DockSettings"
     static let legacyAutoHideKey = "DockAutoHide"
+
+    var language: AppLanguage = .system
 
     var iconSize: CGFloat = 38
     var iconSpacing: CGFloat = 11
@@ -302,12 +304,14 @@ struct DockSettings: Codable, Equatable {
         if let data = defaults.data(forKey: settingsKey),
            var decoded = try? PropertyListDecoder().decode(DockSettings.self, from: data) {
             decoded.clamp()
+            L10n.preference = decoded.language
             return decoded
         }
         var initial = DockSettings()
         if defaults.object(forKey: legacyAutoHideKey) != nil {
             initial.autoHide = defaults.bool(forKey: legacyAutoHideKey)
         }
+        L10n.preference = initial.language
         return initial
     }
 
@@ -321,6 +325,57 @@ struct DockSettings: Codable, Equatable {
         } catch {
             NSLog("RightSideDock: failed to save settings: %@", error.localizedDescription)
         }
+    }
+}
+
+extension DockSettings: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case language
+        case iconSize, iconSpacing, edgeMargin, hoverScale
+        case edge, verticalAlignment, screenMode
+        case autoHide, collapseDelay, animationDuration, edgeTriggerWidth
+        case clickActiveToHide, hotkey
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let def = DockSettings()
+        language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? def.language
+        iconSize = try c.decodeIfPresent(CGFloat.self, forKey: .iconSize) ?? def.iconSize
+        iconSpacing = try c.decodeIfPresent(CGFloat.self, forKey: .iconSpacing) ?? def.iconSpacing
+        edgeMargin = try c.decodeIfPresent(CGFloat.self, forKey: .edgeMargin) ?? def.edgeMargin
+        hoverScale = try c.decodeIfPresent(CGFloat.self, forKey: .hoverScale) ?? def.hoverScale
+        edge = try c.decodeIfPresent(DockEdge.self, forKey: .edge) ?? def.edge
+        verticalAlignment = try c.decodeIfPresent(DockVerticalAlignment.self, forKey: .verticalAlignment) ?? def.verticalAlignment
+        screenMode = try c.decodeIfPresent(DockScreenMode.self, forKey: .screenMode) ?? def.screenMode
+        autoHide = try c.decodeIfPresent(Bool.self, forKey: .autoHide) ?? def.autoHide
+        collapseDelay = try c.decodeIfPresent(TimeInterval.self, forKey: .collapseDelay) ?? def.collapseDelay
+        animationDuration = try c.decodeIfPresent(TimeInterval.self, forKey: .animationDuration) ?? def.animationDuration
+        edgeTriggerWidth = try c.decodeIfPresent(CGFloat.self, forKey: .edgeTriggerWidth) ?? def.edgeTriggerWidth
+        clickActiveToHide = try c.decodeIfPresent(Bool.self, forKey: .clickActiveToHide) ?? def.clickActiveToHide
+        if c.contains(.hotkey) {
+            hotkey = try c.decodeIfPresent(HotkeyBinding.self, forKey: .hotkey)
+        } else {
+            hotkey = def.hotkey
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(language, forKey: .language)
+        try c.encode(iconSize, forKey: .iconSize)
+        try c.encode(iconSpacing, forKey: .iconSpacing)
+        try c.encode(edgeMargin, forKey: .edgeMargin)
+        try c.encode(hoverScale, forKey: .hoverScale)
+        try c.encode(edge, forKey: .edge)
+        try c.encode(verticalAlignment, forKey: .verticalAlignment)
+        try c.encode(screenMode, forKey: .screenMode)
+        try c.encode(autoHide, forKey: .autoHide)
+        try c.encode(collapseDelay, forKey: .collapseDelay)
+        try c.encode(animationDuration, forKey: .animationDuration)
+        try c.encode(edgeTriggerWidth, forKey: .edgeTriggerWidth)
+        try c.encode(clickActiveToHide, forKey: .clickActiveToHide)
+        try c.encode(hotkey, forKey: .hotkey)
     }
 }
 

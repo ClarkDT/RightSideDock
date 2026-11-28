@@ -316,7 +316,7 @@ final class DragGripView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        toolTip = "按住拖动可移到屏幕左/右侧或上/中/下"
+        toolTip = tr("按住拖动可移到屏幕左/右侧或上/中/下", "Drag to move Dock to left/right edge or top/center/bottom")
         pillLayer.cornerRadius = 1.75
         layer?.addSublayer(pillLayer)
         refreshColor()
@@ -714,7 +714,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         moreButton.translatesAutoresizingMaskIntoConstraints = false
         moreButton.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         moreButton.setContentHuggingPriority(.defaultLow, for: .vertical)
-        moreButton.toolTip = "更多操作（搜索添加 / 文件夹 / 网址 / 设置）"
+        moreButton.toolTip = tr("更多操作（搜索添加 / 文件夹 / 网址 / 设置）", "More (Add Apps / Folder / URL / Settings)")
         moreButton.target = self
         moreButton.action = #selector(handleMoreClick)
         moreButton.menu = dockMenu(for: nil)
@@ -946,6 +946,11 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             return
         }
         super.scrollWheel(with: event)
+    }
+
+    func refreshLocalizedChrome() {
+        dragGrip.toolTip = tr("按住拖动可移到屏幕左/右侧或上/中/下", "Drag to move Dock to left/right edge or top/center/bottom")
+        moreButton.toolTip = tr("更多操作（搜索添加 / 文件夹 / 网址 / 设置）", "More (Add Apps / Folder / URL / Settings)")
     }
 
     func invalidateIconCache() {
@@ -1644,16 +1649,25 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     private func populateGlobalMenuItems(into menu: NSMenu) {
-        let addMore = menu.addItem(withTitle: "添加应用 / 文件夹 / 网址…", action: #selector(handleMoreClick), keyEquivalent: "")
+        let addMore = menu.addItem(
+            withTitle: tr("添加应用 / 文件夹 / 网址…", "Add App / Folder / URL…"),
+            action: #selector(handleMoreClick),
+            keyEquivalent: ""
+        )
         addMore.target = self
 
-        let addDiv = menu.addItem(withTitle: "添加分隔线", action: #selector(appendDividerFromMenu), keyEquivalent: "")
+        let addDiv = menu.addItem(
+            withTitle: tr("添加分隔线", "Add Divider"),
+            action: #selector(appendDividerFromMenu),
+            keyEquivalent: ""
+        )
         addDiv.target = self
 
         menu.addItem(.separator())
 
-        let posItem = NSMenuItem(title: "停靠位置", action: nil, keyEquivalent: "")
-        let posSubmenu = NSMenu(title: "停靠位置")
+        let posTitle = tr("停靠位置", "Dock Position")
+        let posItem = NSMenuItem(title: posTitle, action: nil, keyEquivalent: "")
+        let posSubmenu = NSMenu(title: posTitle)
         for edge in [DockEdge.left, .right] {
             let item = posSubmenu.addItem(withTitle: edge.title, action: #selector(selectEdgeFromMenu(_:)), keyEquivalent: "")
             item.target = self
@@ -1670,22 +1684,22 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         posItem.submenu = posSubmenu
         menu.addItem(posItem)
 
-        let toggle = menu.addItem(withTitle: "自动隐藏", action: #selector(toggleAutoHideFromMenu), keyEquivalent: "")
+        let toggle = menu.addItem(withTitle: tr("自动隐藏", "Auto-Hide"), action: #selector(toggleAutoHideFromMenu), keyEquivalent: "")
         toggle.target = self
         toggle.state = settings.autoHide ? .on : .off
 
         if Bundle.main.bundleIdentifier != nil {
-            let login = menu.addItem(withTitle: "登录时启动", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+            let login = menu.addItem(withTitle: tr("登录时启动", "Launch at Login"), action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
             login.target = self
             login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         }
 
         menu.addItem(.separator())
 
-        let prefs = menu.addItem(withTitle: "设置…", action: #selector(openPreferencesFromMenu), keyEquivalent: ",")
+        let prefs = menu.addItem(withTitle: tr("设置…", "Settings…"), action: #selector(openPreferencesFromMenu), keyEquivalent: ",")
         prefs.target = self
 
-        let quit = menu.addItem(withTitle: "退出 RightSideDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        let quit = menu.addItem(withTitle: tr("退出 RightSideDock", "Quit RightSideDock"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         quit.target = NSApp
     }
 
@@ -1697,51 +1711,61 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             let runningApps = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == entry.bundleID }
             if let running = runningApps.first {
                 if running.isHidden {
-                    let show = menu.addItem(withTitle: "显示", action: #selector(unhideRunningApp(_:)), keyEquivalent: "")
+                    let show = menu.addItem(withTitle: tr("显示", "Show"), action: #selector(unhideRunningApp(_:)), keyEquivalent: "")
                     show.target = self
                     show.representedObject = entry.bundleID
                 } else {
                     if !running.isActive {
-                        let front = menu.addItem(withTitle: "置于前台", action: #selector(activateRunningApp(_:)), keyEquivalent: "")
+                        let front = menu.addItem(withTitle: tr("置于前台", "Bring to Front"), action: #selector(activateRunningApp(_:)), keyEquivalent: "")
                         front.target = self
                         front.representedObject = entry.bundleID
                     }
                     let minCount = AppWindowHelper.minimizedAXWindows(for: running.processIdentifier).count
                     if minCount > 0 {
-                        let title = minCount > 1 ? "恢复最小化的窗口（\(minCount)）" : "恢复最小化的窗口"
+                        let title = minCount > 1
+                            ? tr("恢复最小化的窗口（\(minCount)）", "Restore Minimized Windows (\(minCount))")
+                            : tr("恢复最小化的窗口", "Restore Minimized Window")
                         let unmin = menu.addItem(withTitle: title, action: #selector(unminimizeAppWindows(_:)), keyEquivalent: "")
                         unmin.target = self
                         unmin.representedObject = running.processIdentifier
                     }
-                    let hide = menu.addItem(withTitle: "隐藏", action: #selector(hideRunningApp(_:)), keyEquivalent: "")
+                    let hide = menu.addItem(withTitle: tr("隐藏", "Hide"), action: #selector(hideRunningApp(_:)), keyEquivalent: "")
                     hide.target = self
                     hide.representedObject = entry.bundleID
                 }
                 menu.addItem(.separator())
                 if let appURL {
-                    let reveal = menu.addItem(withTitle: "在 Finder 中显示", action: #selector(revealPathInFinder(_:)), keyEquivalent: "")
+                    let reveal = menu.addItem(withTitle: tr("在 Finder 中显示", "Show in Finder"), action: #selector(revealPathInFinder(_:)), keyEquivalent: "")
                     reveal.target = self
                     reveal.representedObject = appURL
                 }
                 addInsertDividerAndRemoveItems(into: menu, for: entry)
                 menu.addItem(.separator())
 
-                let quitApp = menu.addItem(withTitle: "退出“\(name)”", action: #selector(quitRunningApp(_:)), keyEquivalent: "")
+                let quitApp = menu.addItem(
+                    withTitle: tr("退出“\(name)”", "Quit “\(name)”"),
+                    action: #selector(quitRunningApp(_:)),
+                    keyEquivalent: ""
+                )
                 quitApp.target = self
                 quitApp.representedObject = entry.bundleID
 
-                let forceQuit = menu.addItem(withTitle: "强制退出“\(name)”…", action: #selector(forceQuitRunningApp(_:)), keyEquivalent: "")
+                let forceQuit = menu.addItem(
+                    withTitle: tr("强制退出“\(name)”…", "Force Quit “\(name)”…"),
+                    action: #selector(forceQuitRunningApp(_:)),
+                    keyEquivalent: ""
+                )
                 forceQuit.target = self
                 forceQuit.representedObject = entry.bundleID
                 forceQuit.isAlternate = true
                 forceQuit.keyEquivalentModifierMask = [.option]
             } else {
-                let openItem = menu.addItem(withTitle: "打开", action: #selector(openEntryFromMenu(_:)), keyEquivalent: "")
+                let openItem = menu.addItem(withTitle: tr("打开", "Open"), action: #selector(openEntryFromMenu(_:)), keyEquivalent: "")
                 openItem.target = self
                 openItem.representedObject = entry.id
                 menu.addItem(.separator())
                 if let appURL {
-                    let reveal = menu.addItem(withTitle: "在 Finder 中显示", action: #selector(revealPathInFinder(_:)), keyEquivalent: "")
+                    let reveal = menu.addItem(withTitle: tr("在 Finder 中显示", "Show in Finder"), action: #selector(revealPathInFinder(_:)), keyEquivalent: "")
                     reveal.target = self
                     reveal.representedObject = appURL
                 }
@@ -1749,12 +1773,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             }
 
         case .folder:
-            let browse = menu.addItem(withTitle: "浏览…", action: #selector(openEntryFromMenu(_:)), keyEquivalent: "")
+            let browse = menu.addItem(withTitle: tr("浏览…", "Browse…"), action: #selector(openEntryFromMenu(_:)), keyEquivalent: "")
             browse.target = self
             browse.representedObject = entry.id
 
-            let modeItem = NSMenuItem(title: "显示模式", action: nil, keyEquivalent: "")
-            let modeSubmenu = NSMenu(title: "显示模式")
+            let modeMenuTitle = tr("显示模式", "Display Mode")
+            let modeItem = NSMenuItem(title: modeMenuTitle, action: nil, keyEquivalent: "")
+            let modeSubmenu = NSMenu(title: modeMenuTitle)
             let currentMode = entry.effectiveFolderDisplayMode
             for mode in FolderDisplayMode.allCases {
                 let item = modeSubmenu.addItem(
@@ -1770,38 +1795,38 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             menu.addItem(modeItem)
 
             if let folderURL = entry.folderURL {
-                let openFinder = menu.addItem(withTitle: "在 Finder 中打开", action: #selector(openURLItem(_:)), keyEquivalent: "")
+                let openFinder = menu.addItem(withTitle: tr("在 Finder 中打开", "Open in Finder"), action: #selector(openURLItem(_:)), keyEquivalent: "")
                 openFinder.target = self
                 openFinder.representedObject = folderURL
 
-                let reveal = menu.addItem(withTitle: "在 Finder 中显示", action: #selector(revealPathInFinder(_:)), keyEquivalent: "")
+                let reveal = menu.addItem(withTitle: tr("在 Finder 中显示", "Show in Finder"), action: #selector(revealPathInFinder(_:)), keyEquivalent: "")
                 reveal.target = self
                 reveal.representedObject = folderURL
             }
             menu.addItem(.separator())
-            let rename = menu.addItem(withTitle: "自定义显示名称…", action: #selector(renameEntryFromMenu(_:)), keyEquivalent: "")
+            let rename = menu.addItem(withTitle: tr("自定义显示名称…", "Custom Title…"), action: #selector(renameEntryFromMenu(_:)), keyEquivalent: "")
             rename.target = self
             rename.representedObject = entry.id
             addInsertDividerAndRemoveItems(into: menu, for: entry)
 
         case .url:
             if let webURL = entry.targetWebURL {
-                let openWeb = menu.addItem(withTitle: "在浏览器中打开", action: #selector(openURLItem(_:)), keyEquivalent: "")
+                let openWeb = menu.addItem(withTitle: tr("在浏览器中打开", "Open in Browser"), action: #selector(openURLItem(_:)), keyEquivalent: "")
                 openWeb.target = self
                 openWeb.representedObject = webURL
 
-                let copy = menu.addItem(withTitle: "复制链接", action: #selector(copyURLString(_:)), keyEquivalent: "")
+                let copy = menu.addItem(withTitle: tr("复制链接", "Copy Link"), action: #selector(copyURLString(_:)), keyEquivalent: "")
                 copy.target = self
                 copy.representedObject = webURL.absoluteString
                 menu.addItem(.separator())
             }
-            let rename = menu.addItem(withTitle: "编辑名称…", action: #selector(renameEntryFromMenu(_:)), keyEquivalent: "")
+            let rename = menu.addItem(withTitle: tr("编辑名称…", "Edit Title…"), action: #selector(renameEntryFromMenu(_:)), keyEquivalent: "")
             rename.target = self
             rename.representedObject = entry.id
             addInsertDividerAndRemoveItems(into: menu, for: entry)
 
         case .divider:
-            let remove = menu.addItem(withTitle: "移除分隔线", action: #selector(removeEntryFromMenu(_:)), keyEquivalent: "")
+            let remove = menu.addItem(withTitle: tr("移除分隔线", "Remove Divider"), action: #selector(removeEntryFromMenu(_:)), keyEquivalent: "")
             remove.target = self
             remove.representedObject = entry.id
         }
@@ -1809,17 +1834,19 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     private func addInsertDividerAndRemoveItems(into menu: NSMenu, for entry: DockEntry) {
         if entry.kind != .divider {
-            let pinTitle = entry.isPinned ? "取消置顶" : "置顶"
+            let pinTitle = entry.isPinned
+                ? tr("取消置顶", "Unpin from Top")
+                : tr("置顶", "Pin to Top")
             let pinItem = menu.addItem(withTitle: pinTitle, action: #selector(togglePinEntryFromMenu(_:)), keyEquivalent: "")
             pinItem.target = self
             pinItem.representedObject = entry.id
         }
 
-        let insertDiv = menu.addItem(withTitle: "在下方插入分隔线", action: #selector(insertDividerBelow(_:)), keyEquivalent: "")
+        let insertDiv = menu.addItem(withTitle: tr("在下方插入分隔线", "Insert Divider Below"), action: #selector(insertDividerBelow(_:)), keyEquivalent: "")
         insertDiv.target = self
         insertDiv.representedObject = entry.id
 
-        let remove = menu.addItem(withTitle: "从副 Dock 移除", action: #selector(removeEntryFromMenu(_:)), keyEquivalent: "")
+        let remove = menu.addItem(withTitle: tr("从副 Dock 移除", "Remove from Side Dock"), action: #selector(removeEntryFromMenu(_:)), keyEquivalent: "")
         remove.target = self
         remove.representedObject = entry.id
     }
@@ -1931,10 +1958,10 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         onInteractionChange?()
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "确定要强制退出“\(name)”吗？"
-        alert.informativeText = "未保存的更改将会丢失。"
-        alert.addButton(withTitle: "强制退出")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = tr("确定要强制退出“\(name)”吗？", "Force quit “\(name)”? ")
+        alert.informativeText = tr("未保存的更改将会丢失。", "Any unsaved changes will be lost.")
+        alert.addButton(withTitle: tr("强制退出", "Force Quit"))
+        alert.addButton(withTitle: tr("取消", "Cancel"))
         if alert.runModal() == .alertFirstButtonReturn {
             for app in NSWorkspace.shared.runningApplications where app.bundleIdentifier == bundleID {
                 app.forceTerminate()
@@ -1969,13 +1996,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         onInteractionChange?()
 
         let alert = NSAlert()
-        alert.messageText = "编辑显示名称"
-        alert.informativeText = "留空则自动使用默认名称。"
+        alert.messageText = tr("编辑显示名称", "Edit Display Name")
+        alert.informativeText = tr("留空则自动使用默认名称。", "Leave blank to use the default name.")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         field.stringValue = entry.title ?? entry.displayName
         alert.accessoryView = field
-        alert.addButton(withTitle: "保存")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: tr("保存", "Save"))
+        alert.addButton(withTitle: tr("取消", "Cancel"))
         alert.window.initialFirstResponder = field
 
         if alert.runModal() == .alertFirstButtonReturn {
@@ -2090,11 +2117,14 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         menuIsTracking = true
         onInteractionChange?()
         let alert = NSAlert()
-        let kindWord = entry.kind == .folder ? "文件夹" : "应用"
-        alert.messageText = "找不到“\(entry.displayName)”"
-        alert.informativeText = "该\(kindWord)可能已被卸载、删除或移动。要从副 Dock 中移除它吗？"
-        alert.addButton(withTitle: "移除")
-        alert.addButton(withTitle: "保留")
+        let kindWord = entry.kind == .folder ? tr("文件夹", "folder") : tr("应用", "application")
+        alert.messageText = tr("找不到“\(entry.displayName)”", "Cannot find “\(entry.displayName)”")
+        alert.informativeText = tr(
+            "该\(kindWord)可能已被卸载、删除或移动。要从副 Dock 中移除它吗？",
+            "This \(kindWord) may have been uninstalled, deleted, or moved. Remove it from RightSideDock?"
+        )
+        alert.addButton(withTitle: tr("移除", "Remove"))
+        alert.addButton(withTitle: tr("保留", "Keep"))
         let response = alert.runModal()
         menuIsTracking = false
         if response == .alertFirstButtonReturn {
@@ -2167,7 +2197,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         onInteractionChange?()
 
         let panel = NSOpenPanel()
-        panel.title = "选择要固定到副 Dock 的文件夹"
+        panel.title = tr("选择要固定到副 Dock 的文件夹", "Choose Folders to Pin to Side Dock")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
@@ -2191,8 +2221,11 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         onInteractionChange?()
 
         let alert = NSAlert()
-        alert.messageText = "添加网址到副 Dock"
-        alert.informativeText = "输入网址（如 https://github.com）及可选显示名称："
+        alert.messageText = tr("添加网址到副 Dock", "Add Web URL to Side Dock")
+        alert.informativeText = tr(
+            "输入网址（如 https://github.com）及可选显示名称：",
+            "Enter a URL (e.g. https://github.com) and an optional display title:"
+        )
 
         let container = NSStackView()
         container.orientation = .vertical
@@ -2203,7 +2236,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         let urlField = NSTextField(frame: NSRect(x: 0, y: 0, width: 290, height: 24))
         urlField.placeholderString = "https://example.com"
         let titleField = NSTextField(frame: NSRect(x: 0, y: 0, width: 290, height: 24))
-        titleField.placeholderString = "显示名称（可选）"
+        titleField.placeholderString = tr("显示名称（可选）", "Display title (optional)")
         NSLayoutConstraint.activate([
             urlField.widthAnchor.constraint(equalToConstant: 290),
             titleField.widthAnchor.constraint(equalToConstant: 290)
@@ -2212,8 +2245,8 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         container.addArrangedSubview(titleField)
 
         alert.accessoryView = container
-        alert.addButton(withTitle: "添加")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: tr("添加", "Add"))
+        alert.addButton(withTitle: tr("取消", "Cancel"))
         alert.window.initialFirstResponder = urlField
 
         if alert.runModal() == .alertFirstButtonReturn {

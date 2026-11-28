@@ -283,14 +283,33 @@ enum SelfTest {
               && mockTerminal.matchRank(for: "com.apple.Terminal") == 5,
               "InstalledApp.matchRank matches Chinese, English, Pinyin initials, and Bundle ID with priority")
 
+        L10n.preference = .zhHans
         InstalledApp.invalidateCache()
         let allApps = InstalledApp.scan()
         let scannedTerminal = allApps.first { $0.entry.bundleID == "com.apple.Terminal" }
-        let terminalZh = InstalledApp.readChineseBundleName(for: URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app"))
-        check(terminalZh == "终端" && scannedTerminal?.matchRank(for: "终端") != nil && scannedTerminal?.matchRank(for: "Terminal") != nil,
-              "InstalledApp extracts '终端' from InfoPlist.loctable and matches both '终端' and 'Terminal'")
+        let terminalURL = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+        let terminalZh = InstalledApp.readChineseBundleName(for: terminalURL)
+        let terminalEn = InstalledApp.readEnglishBundleName(for: terminalURL)
+        check(terminalZh == "终端"
+              && terminalEn == "Terminal"
+              && scannedTerminal?.name == "终端"
+              && scannedTerminal?.matchRank(for: "终端") != nil
+              && scannedTerminal?.matchRank(for: "Terminal") != nil,
+              "InstalledApp extracts both '终端' & 'Terminal' and matches bilingual queries in zh-Hans mode")
         let chineseCount = allApps.filter { $0.name.unicodeScalars.contains { !$0.isASCII } }.count
         print("  (indexed \(allApps.count) apps total, \(chineseCount) with localized Chinese names)")
+
+        L10n.preference = .english
+        InstalledApp.invalidateCache()
+        let enApps = InstalledApp.scan()
+        let enTerminal = enApps.first { $0.entry.bundleID == "com.apple.Terminal" }
+        check(L10n.isEnglish
+              && tr("置顶", "Pin to Top") == "Pin to Top"
+              && enTerminal?.name == "Terminal"
+              && enTerminal?.matchRank(for: "终端") != nil,
+              "English UI mode switches primary app names & strings to English while keeping Chinese/Pinyin search")
+        L10n.preference = .system
+        InstalledApp.invalidateCache()
 
         let rightStatusIcon = StatusBarController.makeTemplateIcon(edge: .right)
         let leftStatusIcon = StatusBarController.makeTemplateIcon(edge: .left)
@@ -394,12 +413,23 @@ enum SelfTest {
         modPosition.edge = .left
         var modInteraction = DockSettings()
         modInteraction.autoHide = true
+        var modLanguage = DockSettings()
+        modLanguage.language = .english
         check(!PreferencesWindowController.isSectionModified(0, settings: defSettings)
               && PreferencesWindowController.isSectionModified(0, settings: modAppearance)
+              && PreferencesWindowController.isSectionModified(0, settings: modLanguage)
               && !PreferencesWindowController.isSectionModified(1, settings: modAppearance)
               && PreferencesWindowController.isSectionModified(1, settings: modPosition)
               && PreferencesWindowController.isSectionModified(2, settings: modInteraction),
-              "PreferencesWindowController tracks default vs modified state per adjustable section")
+              "PreferencesWindowController tracks default vs modified state per adjustable section (including language)")
+
+        // Legacy DockSettings plist without `language` key decodes cleanly to `.system`.
+        let legacySettingsDict: [String: Any] = ["iconSize": 42, "autoHide": true]
+        if let legacySettingsData = try? PropertyListSerialization.data(fromPropertyList: legacySettingsDict, format: .binary, options: 0),
+           let decodedLegacy = try? PropertyListDecoder().decode(DockSettings.self, from: legacySettingsData) {
+            check(decodedLegacy.language == .system && decodedLegacy.iconSize == 42 && decodedLegacy.autoHide == true,
+                  "DockSettings decodes legacy plists missing `language` key without losing saved fields")
+        }
 
         if let versionFile = try? String(contentsOfFile: "VERSION", encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines) {

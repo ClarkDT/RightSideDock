@@ -266,8 +266,45 @@ struct InstalledApp {
         return nil
     }
 
+    /// Extracts English (`en` / `Base`) bundle display name even when macOS system locale is Chinese.
+    static func readEnglishBundleName(for appURL: URL) -> String? {
+        let resources = appURL.appendingPathComponent("Contents/Resources", isDirectory: true)
+        let enLocales = ["en", "en_US", "en-US", "Base"]
+
+        let loctableURL = resources.appendingPathComponent("InfoPlist.loctable")
+        if let table = NSDictionary(contentsOf: loctableURL) {
+            for locale in enLocales {
+                if let sub = table[locale] as? NSDictionary,
+                   let name = (sub["CFBundleDisplayName"] as? String) ?? (sub["CFBundleName"] as? String),
+                   !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return name.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+        }
+
+        for locale in enLocales {
+            let stringsURL = resources
+                .appendingPathComponent("\(locale).lproj", isDirectory: true)
+                .appendingPathComponent("InfoPlist.strings")
+            if let dict = NSDictionary(contentsOf: stringsURL),
+               let name = (dict["CFBundleDisplayName"] as? String) ?? (dict["CFBundleName"] as? String),
+               !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return name.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+
+        if let bundle = Bundle(url: appURL) {
+            let raw = (bundle.infoDictionary?["CFBundleDisplayName"] as? String)
+                ?? (bundle.infoDictionary?["CFBundleName"] as? String)
+            if let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        return nil
+    }
+
     private static var prefersChineseLocale: Bool {
-        Locale.preferredLanguages.first.map { $0.lowercased().hasPrefix("zh") } ?? true
+        !L10n.isEnglish
     }
 
     @discardableResult
@@ -288,6 +325,7 @@ struct InstalledApp {
             let systemName = rawDisplay.hasSuffix(".app") ? String(rawDisplay.dropLast(4)) : rawDisplay
             let fileStem = url.deletingPathExtension().lastPathComponent
             let zhName = readChineseBundleName(for: url)
+            let enName = readEnglishBundleName(for: url)
             let infoDisplay = bundle.infoDictionary?["CFBundleDisplayName"] as? String
             let infoName = bundle.infoDictionary?["CFBundleName"] as? String
             let localizedDisplay = bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String
@@ -296,18 +334,25 @@ struct InstalledApp {
             let primary: String
             if preferZh, let zhName, !zhName.isEmpty {
                 primary = zhName
+            } else if !preferZh, let enName, !enName.isEmpty {
+                primary = enName
+            } else if !preferZh, !fileStem.isEmpty {
+                primary = fileStem
             } else if !systemName.isEmpty {
                 primary = systemName
             } else {
-                primary = zhName ?? localizedDisplay ?? localizedName ?? infoDisplay ?? infoName ?? fileStem
+                primary = zhName ?? enName ?? localizedDisplay ?? localizedName ?? infoDisplay ?? infoName ?? fileStem
             }
 
-            let candidateSecondary = [fileStem, infoDisplay, infoName, localizedDisplay, localizedName]
+            let secondaryCandidates = preferZh
+                ? [enName, fileStem, infoDisplay, infoName, localizedDisplay, localizedName]
+                : [zhName, fileStem, infoDisplay, infoName]
+            let candidateSecondary = secondaryCandidates
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first { !$0.isEmpty && $0.caseInsensitiveCompare(primary) != .orderedSame }
 
             var aliasSet: [String] = []
-            for raw in [zhName, systemName, fileStem, infoDisplay, infoName, localizedDisplay, localizedName] {
+            for raw in [zhName, enName, systemName, fileStem, infoDisplay, infoName, localizedDisplay, localizedName] {
                 if let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !s.isEmpty,
                    s.caseInsensitiveCompare(primary) != .orderedSame,

@@ -15,9 +15,9 @@ enum FolderDisplayMode: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .automatic: return "自动"
-        case .list: return "列表"
-        case .preview: return "预览"
+        case .automatic: return tr("自动", "Auto")
+        case .list: return tr("列表", "List")
+        case .preview: return tr("预览", "Grid")
         }
     }
 
@@ -207,8 +207,12 @@ struct DockEntry: Codable, Equatable {
         switch kind {
         case .app:
             if let url = resolvedURL {
-                if let zh = InstalledApp.readChineseBundleName(for: url),
-                   (Locale.preferredLanguages.first?.lowercased().hasPrefix("zh") ?? true) {
+                if L10n.isEnglish {
+                    if let en = InstalledApp.readEnglishBundleName(for: url) {
+                        return en
+                    }
+                    return url.deletingPathExtension().lastPathComponent
+                } else if let zh = InstalledApp.readChineseBundleName(for: url) {
                     return zh
                 }
                 let name = FileManager.default.displayName(atPath: url.path)
@@ -224,7 +228,7 @@ struct DockEntry: Codable, Equatable {
                 let name = FileManager.default.displayName(atPath: path)
                 return name.isEmpty ? URL(fileURLWithPath: path).lastPathComponent : name
             }
-            return "文件夹"
+            return tr("文件夹", "Folder")
         case .url:
             if let title, !title.isEmpty { return title }
             if let url = resolvedURL {
@@ -233,9 +237,9 @@ struct DockEntry: Codable, Equatable {
                 }
                 return url.absoluteString
             }
-            return urlString ?? "网址"
+            return urlString ?? tr("网址", "URL")
         case .divider:
-            return "分隔线"
+            return tr("分隔线", "Divider")
         }
     }
 
@@ -246,20 +250,20 @@ struct DockEntry: Codable, Equatable {
 
     func toolTipText(resolvedURL: URL?) -> String {
         let rawName = displayName(resolvedURL: resolvedURL)
-        let name = isPinned ? "\(rawName)（已置顶）" : rawName
+        let name = isPinned ? "\(rawName)\(tr("（已置顶）", " (Pinned)"))" : rawName
         let available = kind == .divider || resolvedURL != nil
         switch kind {
         case .app:
-            return available ? name : "\(rawName)（未找到应用）"
+            return available ? name : "\(rawName)\(tr("（未找到应用）", " (App not found)"))"
         case .folder:
-            return available ? "\(name)\n\(path ?? "")" : "\(rawName)（未找到文件夹）"
+            return available ? "\(name)\n\(path ?? "")" : "\(rawName)\(tr("（未找到文件夹）", " (Folder not found)"))"
         case .url:
             if let raw = urlString, raw != rawName {
                 return "\(name)\n\(raw)"
             }
             return name
         case .divider:
-            return "分组分隔线（可拖拽移动或拖出移除）"
+            return tr("分组分隔线（可拖拽移动或拖出移除）", "Divider (drag to move or drag out to remove)")
         }
     }
 

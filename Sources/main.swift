@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var collapsed = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        L10n.preference = settings.language
         NSApp.setActivationPolicy(.accessory)
         installStandardEditingMenu()
 
@@ -107,23 +108,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        let prefsItem = appMenu.addItem(withTitle: "设置…", action: #selector(openPreferencesShortcut), keyEquivalent: ",")
+        let prefsItem = appMenu.addItem(withTitle: tr("设置…", "Settings…"), action: #selector(openPreferencesShortcut), keyEquivalent: ",")
         prefsItem.target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        appMenu.addItem(withTitle: "退出 RightSideDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: tr("关闭窗口", "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        appMenu.addItem(withTitle: tr("退出 RightSideDock", "Quit RightSideDock"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
         let editMenuItem = NSMenuItem()
-        let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        let editMenu = NSMenu(title: tr("编辑", "Edit"))
+        editMenu.addItem(withTitle: tr("撤销", "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: tr("重做", "Redo"), action: Selector(("redo:")), keyEquivalent: "Z")
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(withTitle: tr("剪切", "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: tr("复制", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: tr("粘贴", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: tr("全选", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
@@ -143,9 +144,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         normalized.clamp()
         let old = settings
         settings = normalized
+        L10n.preference = settings.language
         scheduleSettingsSave()
         if normalized.hotkey != old.hotkey {
             hotKeyManager.register(settings.hotkey)
+        }
+        let languageChanged = (normalized.language != old.language)
+        if languageChanged {
+            InstalledApp.invalidateCache()
+            installStandardEditingMenu()
+            dock?.refreshLocalizedChrome()
+            dock?.rebuildIcons()
+            accessibilityGuide?.rebuildForLanguageChange()
+            DispatchQueue.global(qos: .utility).async { _ = InstalledApp.scan() }
         }
         suppressAutoPosition = true
         dock?.applySettings(settings)
@@ -210,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func exportBackup(from hostWindow: NSWindow) {
         let savePanel = NSSavePanel()
-        savePanel.title = "导出 RightSideDock 配置"
+        savePanel.title = tr("导出 RightSideDock 配置", "Export RightSideDock Configuration")
         savePanel.nameFieldStringValue = "RightSideDock-Backup.json"
         savePanel.allowedContentTypes = [.json]
         savePanel.beginSheetModal(for: hostWindow) { [weak self] response in
@@ -227,7 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func importBackup(from hostWindow: NSWindow) {
         let openPanel = NSOpenPanel()
-        openPanel.title = "导入 RightSideDock 配置"
+        openPanel.title = tr("导入 RightSideDock 配置", "Import RightSideDock Configuration")
         openPanel.canChooseFiles = true
         openPanel.canChooseDirectories = false
         openPanel.allowsMultipleSelection = false
@@ -244,7 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
-                alert.messageText = "无法导入配置文件"
+                alert.messageText = tr("无法导入配置文件", "Cannot Import Configuration")
                 alert.informativeText = error.localizedDescription
                 alert.beginSheetModal(for: hostWindow)
             }

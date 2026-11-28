@@ -144,7 +144,7 @@ private final class AppPickerRowCell: NSTableCellView {
 final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let search = NSSearchField()
     private let table = NSTableView()
-    private let status = NSTextField(labelWithString: "正在查找应用…")
+    private let status = NSTextField(labelWithString: "")
     private var excluded: Set<String>
     private let onAction: (AppPickerAction) -> Void
     private var allScanned: [InstalledApp]?
@@ -166,7 +166,7 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
     override func loadView() {
         view = NSView(frame: NSRect(origin: .zero, size: preferredContentSize))
 
-        search.placeholderString = "搜索应用（点击或直接拖到侧边栏）"
+        search.placeholderString = tr("搜索应用（点击或直接拖到侧边栏）", "Search apps (click or drag to Dock)")
         search.font = .systemFont(ofSize: 13)
         search.controlSize = .large
         search.delegate = self
@@ -190,20 +190,21 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
         scroll.autohidesScrollers = true
         scroll.documentView = table
 
+        status.stringValue = tr("正在查找应用…", "Scanning applications…")
         status.font = .systemFont(ofSize: 12)
         status.textColor = .secondaryLabelColor
 
         let separator = NSBox()
         separator.boxType = .separator
 
-        let folderBtn = PickerActionTileButton(title: "文件夹", symbol: "folder.badge.plus", target: self, action: #selector(addFolderClicked))
-        folderBtn.toolTip = "固定常用文件夹到副 Dock"
-        let urlBtn = PickerActionTileButton(title: "网址", symbol: "globe", target: self, action: #selector(addURLClicked))
-        urlBtn.toolTip = "添加常用网址快捷方式"
-        let dividerBtn = PickerActionTileButton(title: "分隔线", symbol: "minus", target: self, action: #selector(addDividerClicked))
-        dividerBtn.toolTip = "添加一条分组分隔线"
-        let settingsBtn = PickerActionTileButton(title: "设置", symbol: "gearshape", target: self, action: #selector(settingsClicked))
-        settingsBtn.toolTip = "打开 RightSideDock 设置"
+        let folderBtn = PickerActionTileButton(title: tr("文件夹", "Folder"), symbol: "folder.badge.plus", target: self, action: #selector(addFolderClicked))
+        folderBtn.toolTip = tr("固定常用文件夹到副 Dock", "Pin a folder to Side Dock")
+        let urlBtn = PickerActionTileButton(title: tr("网址", "Web URL"), symbol: "globe", target: self, action: #selector(addURLClicked))
+        urlBtn.toolTip = tr("添加常用网址快捷方式", "Add a web URL shortcut")
+        let dividerBtn = PickerActionTileButton(title: tr("分隔线", "Divider"), symbol: "minus", target: self, action: #selector(addDividerClicked))
+        dividerBtn.toolTip = tr("添加一条分组分隔线", "Insert a section divider")
+        let settingsBtn = PickerActionTileButton(title: tr("设置", "Settings"), symbol: "gearshape", target: self, action: #selector(settingsClicked))
+        settingsBtn.toolTip = tr("打开 RightSideDock 设置", "Open RightSideDock Settings")
 
         let footer = NSStackView(views: [folderBtn, urlBtn, dividerBtn, settingsBtn])
         footer.orientation = .horizontal
@@ -303,7 +304,9 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
             table.scrollRowToVisible(0)
         }
         status.isHidden = !results.isEmpty
-        status.stringValue = installed == nil ? "正在查找应用…" : "没有匹配的应用"
+        status.stringValue = installed == nil
+            ? tr("正在查找应用…", "Scanning applications…")
+            : tr("没有匹配的应用", "No matching applications")
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { results.count }

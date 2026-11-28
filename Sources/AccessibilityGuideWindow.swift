@@ -8,7 +8,7 @@ final class DraggableAppBadgeView: NSView, NSDraggingSource {
     private var trackingArea: NSTrackingArea?
     private let iconView = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "RightSideDock.app")
-    private let hintLabel = NSTextField(labelWithString: "按住拖入系统设置 ⇢")
+    private let hintLabel = NSTextField(labelWithString: "")
 
     private var isHovered = false { didSet { updateAppearance() } }
     private var isPressed = false { didSet { updateAppearance() } }
@@ -18,7 +18,7 @@ final class DraggableAppBadgeView: NSView, NSDraggingSource {
         wantsLayer = true
         layer?.cornerRadius = 14
         layer?.borderWidth = 1.5
-        toolTip = "按住此图标，直接拖到“系统设置 → 辅助功能”列表中松手"
+        refreshStrings()
 
         iconView.imageScaling = .scaleProportionallyUpOrDown
         iconView.translatesAutoresizingMaskIntoConstraints = false
@@ -57,6 +57,14 @@ final class DraggableAppBadgeView: NSView, NSDraggingSource {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    func refreshStrings() {
+        hintLabel.stringValue = tr("按住拖入系统设置 ⇢", "Drag into Settings ⇢")
+        toolTip = tr(
+            "按住此图标，直接拖到“系统设置 → 辅助功能”列表中松手",
+            "Drag this icon directly into the System Settings → Accessibility list"
+        )
+    }
 
     private func updateAppearance() {
         let bgAlpha: CGFloat = isPressed ? 0.16 : (isHovered ? 0.11 : 0.06)
@@ -153,13 +161,21 @@ final class AccessibilityGuideWindowController: NSWindowController, NSWindowDele
             backing: .buffered,
             defer: false
         )
-        win.title = "开启“从主 Dock 拖入”权限"
+        win.title = tr("开启“从主 Dock 拖入”权限", "Enable Main Dock Drag-In Permission")
         win.level = .floating
         win.hidesOnDeactivate = false
         win.isReleasedWhenClosed = false
         super.init(window: win)
         win.delegate = self
         buildUI(in: win)
+    }
+
+    func rebuildForLanguageChange() {
+        guard let win = window else { return }
+        win.title = tr("开启“从主 Dock 拖入”权限", "Enable Main Dock Drag-In Permission")
+        dragCard.refreshStrings()
+        buildUI(in: win)
+        refreshStatus()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -236,7 +252,10 @@ final class AccessibilityGuideWindowController: NSWindowController, NSWindowDele
         let trusted = SystemDockDragMonitor.isAccessibilityTrusted
         if trusted {
             statusDot.layer?.backgroundColor = NSColor.systemGreen.cgColor
-            statusLabel.stringValue = "已授权成功！现在可直接从系统主 Dock 拖图标到副 Dock。"
+            statusLabel.stringValue = tr(
+                "已授权成功！现在可直接从系统主 Dock 拖图标到副 Dock。",
+                "Permission granted! You can now drag icons directly from the macOS Dock."
+            )
             statusLabel.textColor = .systemGreen
             onAuthorized?()
             if !autoCloseScheduled {
@@ -247,12 +266,19 @@ final class AccessibilityGuideWindowController: NSWindowController, NSWindowDele
             }
         } else {
             statusDot.layer?.backgroundColor = NSColor.systemOrange.cgColor
-            statusLabel.stringValue = "等待授权中… 拖入开启后本窗口会自动完成"
+            statusLabel.stringValue = tr(
+                "等待授权中… 拖入开启后本窗口会自动完成",
+                "Waiting for permission… This window closes automatically once enabled"
+            )
             statusLabel.textColor = .secondaryLabelColor
         }
     }
 
     private func buildUI(in win: NSWindow) {
+        dragCard.removeFromSuperview()
+        statusDot.removeFromSuperview()
+        statusLabel.removeFromSuperview()
+
         let root = NSStackView()
         root.orientation = .vertical
         root.alignment = .leading
@@ -260,11 +286,17 @@ final class AccessibilityGuideWindowController: NSWindowController, NSWindowDele
         root.edgeInsets = NSEdgeInsets(top: 18, left: 22, bottom: 18, right: 22)
         root.translatesAutoresizingMaskIntoConstraints = false
 
-        let title = NSTextField(labelWithString: "将下方图标拖入“辅助功能”列表即可开启")
+        let title = NSTextField(labelWithString: tr(
+            "将下方图标拖入“辅助功能”列表即可开启",
+            "Drag the app icon below into the Accessibility list"
+        ))
         title.font = .systemFont(ofSize: 14, weight: .semibold)
         root.addArrangedSubview(title)
 
-        let subtitle = NSTextField(wrappingLabelWithString: "macOS 系统程序坞使用私有拖拽通道。将下方应用图标直接拖进右侧打开的「系统设置 → 辅助功能」列表中并打开开关，即可直接从主 Dock 拖图标到副 Dock。")
+        let subtitle = NSTextField(wrappingLabelWithString: tr(
+            "macOS 系统程序坞使用私有拖拽通道。将下方应用图标直接拖进右侧打开的「系统设置 → 辅助功能」列表中并打开开关，即可直接从主 Dock 拖图标到副 Dock。",
+            "macOS Dock uses a private drag channel. Drag the icon below into “System Settings → Accessibility” and toggle it ON to drag apps from the main Dock into RightSideDock."
+        ))
         subtitle.font = .systemFont(ofSize: 12)
         subtitle.textColor = .secondaryLabelColor
         subtitle.preferredMaxLayoutWidth = 386
@@ -283,7 +315,10 @@ final class AccessibilityGuideWindowController: NSWindowController, NSWindowDele
         root.addArrangedSubview(stage)
 
         // Rebuild tip
-        let tip = NSTextField(wrappingLabelWithString: "提示：若重新编译安装后开关已打开但仍提示未授权，在系统设置列表中选中旧项点「-」移除，再把上方图标重新拖入即可。")
+        let tip = NSTextField(wrappingLabelWithString: tr(
+            "提示：若重新编译安装后开关已打开但仍提示未授权，在系统设置列表中选中旧项点「-」移除，再把上方图标重新拖入即可。",
+            "Tip: After rebuilding from source, if the toggle is ON but still shows unauthorized, remove the old entry with “-” and drag the icon above in again."
+        ))
         tip.font = .systemFont(ofSize: 11)
         tip.textColor = .tertiaryLabelColor
         tip.preferredMaxLayoutWidth = 386
@@ -304,17 +339,29 @@ final class AccessibilityGuideWindowController: NSWindowController, NSWindowDele
         root.addArrangedSubview(statusRow)
 
         // Footer buttons
-        let openSettingsBtn = NSButton(title: "打开“辅助功能”系统设置", target: self, action: #selector(openSettingsClicked))
+        let openSettingsBtn = NSButton(
+            title: tr("打开“辅助功能”系统设置", "Open Accessibility Settings"),
+            target: self,
+            action: #selector(openSettingsClicked)
+        )
         openSettingsBtn.bezelStyle = .rounded
         openSettingsBtn.keyEquivalent = "\r"
 
-        let revealBtn = NSButton(title: "在 Finder 中显示", target: self, action: #selector(revealAppClicked))
+        let revealBtn = NSButton(
+            title: tr("在 Finder 中显示", "Show in Finder"),
+            target: self,
+            action: #selector(revealAppClicked)
+        )
         revealBtn.bezelStyle = .rounded
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        let closeBtn = NSButton(title: "关闭", target: self, action: #selector(closeClicked))
+        let closeBtn = NSButton(
+            title: tr("关闭", "Close"),
+            target: self,
+            action: #selector(closeClicked)
+        )
         closeBtn.bezelStyle = .rounded
 
         let footer = NSStackView(views: [openSettingsBtn, revealBtn, spacer, closeBtn])
@@ -347,7 +394,7 @@ final class AccessibilityGuideWindowController: NSWindowController, NSWindowDele
         card.layer?.borderColor = NSColor.separatorColor.cgColor
         card.translatesAutoresizingMaskIntoConstraints = false
 
-        let header = NSTextField(labelWithString: "系统设置 · 辅助功能")
+        let header = NSTextField(labelWithString: tr("系统设置 · 辅助功能", "System Settings · Accessibility"))
         header.font = .systemFont(ofSize: 11, weight: .semibold)
         header.textColor = .secondaryLabelColor
 
@@ -369,7 +416,7 @@ final class AccessibilityGuideWindowController: NSWindowController, NSWindowDele
         rowInner.translatesAutoresizingMaskIntoConstraints = false
         rowBox.addSubview(rowInner)
 
-        let dropHint = NSTextField(labelWithString: "拖入列表并打开开关")
+        let dropHint = NSTextField(labelWithString: tr("拖入列表并打开开关", "Drop here & toggle ON"))
         dropHint.font = .systemFont(ofSize: 11)
         dropHint.textColor = .tertiaryLabelColor
 

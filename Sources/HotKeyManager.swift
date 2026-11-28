@@ -160,13 +160,17 @@ final class ShortcutRecorderButton: NSButton {
         }
     }
 
+    func refreshLabel() {
+        updateLabel()
+    }
+
     private func updateLabel() {
         if isRecording {
-            title = "请按下组合键（Esc 取消）"
+            title = tr("请按下组合键（Esc 取消）", "Press shortcut (Esc to cancel)")
         } else if let binding {
             title = binding.displayString
         } else {
-            title = "未设置（点击录制）"
+            title = tr("未设置（点击录制）", "None (Click to record)")
         }
     }
 }

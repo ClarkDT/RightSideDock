@@ -119,7 +119,7 @@ final class FolderPopoverController: NSViewController, NSTableViewDataSource, NS
     private let gridDocument = FlippedView()
     private let gridRowsStack = NSStackView()
 
-    private let emptyLabel = NSTextField(labelWithString: "文件夹为空")
+    private let emptyLabel = NSTextField(labelWithString: "")
     private var thumbnailCache: [URL: NSImage] = [:]
     private static let listCellID = NSUserInterfaceItemIdentifier("FolderListCell")
 
@@ -174,9 +174,9 @@ final class FolderPopoverController: NSViewController, NSTableViewDataSource, NS
         view = NSView(frame: NSRect(origin: .zero, size: preferredContentSize))
 
         backButton.isBordered = false
-        backButton.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "返回上级")
+        backButton.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: tr("返回上级", "Back"))
         backButton.contentTintColor = .secondaryLabelColor
-        backButton.toolTip = "返回上级文件夹"
+        backButton.toolTip = tr("返回上级文件夹", "Back to parent folder")
         backButton.target = self
         backButton.action = #selector(navigateBack)
 
@@ -190,19 +190,19 @@ final class FolderPopoverController: NSViewController, NSTableViewDataSource, NS
         for mode in FolderDisplayMode.allCases {
             modeButton.addItem(withTitle: mode.title)
         }
-        modeButton.toolTip = "文件夹显示模式（自动 / 列表 / 预览）"
+        modeButton.toolTip = tr("文件夹显示模式（自动 / 列表 / 预览）", "Folder display mode (Auto / List / Grid)")
         modeButton.target = self
         modeButton.action = #selector(modePopupChanged)
         syncModePopup()
 
         openInFinderButton.isBordered = false
-        if let finderIcon = NSImage(systemSymbolName: "arrow.up.forward.square", accessibilityDescription: "在 Finder 中打开") {
+        if let finderIcon = NSImage(systemSymbolName: "arrow.up.forward.square", accessibilityDescription: tr("在 Finder 中打开", "Open in Finder")) {
             openInFinderButton.image = finderIcon.withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
             openInFinderButton.contentTintColor = .secondaryLabelColor
         } else {
             openInFinderButton.title = "Finder"
         }
-        openInFinderButton.toolTip = "在 Finder 中打开当前文件夹"
+        openInFinderButton.toolTip = tr("在 Finder 中打开当前文件夹", "Open current folder in Finder")
         openInFinderButton.target = self
         openInFinderButton.action = #selector(openCurrentInFinder)
 
@@ -246,6 +246,7 @@ final class FolderPopoverController: NSViewController, NSTableViewDataSource, NS
         gridScroll.documentView = gridDocument
         gridScroll.translatesAutoresizingMaskIntoConstraints = false
 
+        emptyLabel.stringValue = tr("文件夹为空", "Folder is empty")
         emptyLabel.font = .systemFont(ofSize: 12)
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false

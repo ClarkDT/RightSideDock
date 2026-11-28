@@ -30,7 +30,7 @@ if [[ ! -f AppIcon.icns || tools/make_icon.swift -nt AppIcon.icns ]]; then
 fi
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/zh-Hans.lproj" "$APP/Contents/Resources/zh_CN.lproj"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/zh-Hans.lproj" "$APP/Contents/Resources/zh_CN.lproj" "$APP/Contents/Resources/en.lproj"
 cp RightSideDock "$APP/Contents/MacOS/RightSideDock"
 cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cat > "$APP/Contents/Info.plist" <<EOF
