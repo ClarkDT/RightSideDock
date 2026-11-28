@@ -163,6 +163,25 @@ RightSideDock/
     └── make_icon.swift                 # Procedural vector generator for AppIcon.icns
 ```
 
+## 支持与赞助 · Support
+
+RightSideDock 免费开源、无广告、零遥测。如果它让你的日常工作更顺手，欢迎给仓库点一颗 **Star ⭐**，或请作者喝杯咖啡 ☕️：
+
+- **Ko-fi (International)**：[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20RightSideDock-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/clarktang) (`https://ko-fi.com/clarktang`)
+
+<details>
+<summary>微信赞赏 / 支付宝扫码支持 · WeChat Pay & Alipay QR Codes</summary>
+
+<br>
+
+| 微信赞赏 · WeChat Pay | 支付宝 · Alipay |
+| :---: | :---: |
+| <img src="Resources/sponsor-wechat.jpg" width="220" alt="WeChat Reward QR"> | <img src="Resources/sponsor-alipay.png" width="220" alt="Alipay QR"> |
+
+</details>
+
+---
+
 ## License
 
 Released under the [MIT License](LICENSE).

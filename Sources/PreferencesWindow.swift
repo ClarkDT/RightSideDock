@@ -808,6 +808,52 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
+        // Open Source & Support card
+        let starBtn = NSButton(title: tr("★ GitHub 点赞", "★ Star on GitHub"), target: self, action: #selector(openGitHubRepoClicked))
+        starBtn.bezelStyle = .rounded
+        starBtn.controlSize = .small
+        starBtn.toolTip = "https://github.com/ClarkDT/RightSideDock"
+
+        let issuesBtn = NSButton(title: tr("反馈", "Issues"), target: self, action: #selector(openGitHubIssuesClicked))
+        issuesBtn.bezelStyle = .rounded
+        issuesBtn.controlSize = .small
+        issuesBtn.toolTip = "https://github.com/ClarkDT/RightSideDock/issues"
+
+        let githubStack = NSStackView(views: [starBtn, issuesBtn])
+        githubStack.orientation = .horizontal
+        githubStack.alignment = .centerY
+        githubStack.spacing = 6
+
+        let qrBtn = NSButton(title: tr("微信 / 支付宝", "WeChat / Alipay"), target: self, action: #selector(openSponsorQRClicked))
+        qrBtn.bezelStyle = .rounded
+        qrBtn.controlSize = .small
+
+        let kofiBtn = NSButton(title: "Ko-fi ☕️", target: self, action: #selector(openKofiClicked))
+        kofiBtn.bezelStyle = .rounded
+        kofiBtn.controlSize = .small
+        kofiBtn.toolTip = "https://ko-fi.com/clarktang"
+
+        let supportButtons = L10n.isEnglish ? [kofiBtn, qrBtn] : [qrBtn, kofiBtn]
+        let supportStack = NSStackView(views: supportButtons)
+        supportStack.orientation = .horizontal
+        supportStack.alignment = .centerY
+        supportStack.spacing = 6
+
+        let communityCard = ModernSettingsCard(rows: [
+            controlRow(
+                tr("开源仓库", "Open Source"),
+                subtitle: tr("MIT 免费开源 · 欢迎点颗 Star 或提交建议", "Free & MIT open-source · Star or share feedback"),
+                control: githubStack
+            ),
+            controlRow(
+                tr("赞助支持", "Support Development"),
+                subtitle: tr("如果 RightSideDock 帮到了你，欢迎请作者喝杯咖啡", "If RightSideDock helps your workflow, buy me a coffee"),
+                control: supportStack
+            )
+        ])
+        stack.addArrangedSubview(communityCard)
+        communityCard.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
         let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? appDefaultVersion
         let about = NSTextField(labelWithString: tr(
             "RightSideDock v\(version) · 纯原生 AppKit 构建",
@@ -1233,5 +1279,166 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         fresh.autoHide = settings.autoHide
         settings = fresh
         publishChange()
+    }
+
+    @objc private func openGitHubRepoClicked() {
+        if let url = URL(string: "https://github.com/ClarkDT/RightSideDock") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openGitHubIssuesClicked() {
+        if let url = URL(string: "https://github.com/ClarkDT/RightSideDock/issues") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openKofiClicked() {
+        if let url = URL(string: "https://ko-fi.com/clarktang") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openSponsorQRClicked() {
+        guard let hostWindow = window else { return }
+        let sheet = SupportQRSheetWindow(parentWindow: hostWindow)
+        hostWindow.beginSheet(sheet) { _ in }
+    }
+}
+
+/// Native macOS sheet presenting WeChat Reward & Alipay QR codes with a clean switcher and Ko-fi link.
+private final class SupportQRSheetWindow: NSWindow {
+    private weak var hostWindow: NSWindow?
+    private let segment = NSSegmentedControl(
+        labels: [tr("微信赞赏", "WeChat Pay"), tr("支付宝", "Alipay")],
+        trackingMode: .selectOne,
+        target: nil,
+        action: nil
+    )
+    private let qrImageView = NSImageView()
+    private let wechatImage: NSImage?
+    private let alipayImage: NSImage?
+
+    init(parentWindow: NSWindow) {
+        self.hostWindow = parentWindow
+        self.wechatImage = Self.loadSponsorImage(named: "sponsor-wechat.jpg")
+        self.alipayImage = Self.loadSponsorImage(named: "sponsor-alipay.png")
+
+        super.init(
+            contentRect: NSRect(x: 0, y: 0, width: 324, height: 422),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        isReleasedWhenClosed = false
+
+        let root = NSStackView()
+        root.orientation = .vertical
+        root.alignment = .centerX
+        root.spacing = 12
+        root.edgeInsets = NSEdgeInsets(top: 18, left: 22, bottom: 16, right: 22)
+        root.translatesAutoresizingMaskIntoConstraints = false
+
+        let title = NSTextField(labelWithString: tr("请作者喝杯咖啡 ☕️", "Buy the Developer a Coffee ☕️"))
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.textColor = .labelColor
+
+        let subtitle = NSTextField(labelWithString: tr(
+            "RightSideDock 永久免费开源，感谢你的支持！",
+            "RightSideDock is free & open-source. Thank you!"
+        ))
+        subtitle.font = .systemFont(ofSize: 11.5)
+        subtitle.textColor = .secondaryLabelColor
+
+        segment.selectedSegment = 0
+        segment.target = self
+        segment.action = #selector(channelChanged)
+
+        let qrCard = NSView()
+        qrCard.wantsLayer = true
+        qrCard.layer?.cornerRadius = 12
+        qrCard.layer?.backgroundColor = NSColor.white.cgColor
+        qrCard.layer?.borderWidth = 0.75
+        qrCard.layer?.borderColor = NSColor.separatorColor.cgColor
+        qrCard.layer?.masksToBounds = true
+        qrCard.translatesAutoresizingMaskIntoConstraints = false
+
+        qrImageView.imageScaling = .scaleProportionallyUpOrDown
+        qrImageView.translatesAutoresizingMaskIntoConstraints = false
+        qrCard.addSubview(qrImageView)
+
+        let kofiBtn = NSButton(title: tr("海外赞赏 · Ko-fi", "Support on Ko-fi ☕️"), target: self, action: #selector(openKofi))
+        kofiBtn.bezelStyle = .rounded
+        kofiBtn.controlSize = .regular
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let doneBtn = NSButton(title: tr("完成", "Done"), target: self, action: #selector(closeSheet))
+        doneBtn.bezelStyle = .rounded
+        doneBtn.keyEquivalent = "\r"
+
+        let footer = NSStackView(views: [kofiBtn, spacer, doneBtn])
+        footer.orientation = .horizontal
+        footer.alignment = .centerY
+        footer.spacing = 8
+
+        root.addArrangedSubview(title)
+        root.addArrangedSubview(subtitle)
+        root.addArrangedSubview(segment)
+        root.addArrangedSubview(qrCard)
+        root.addArrangedSubview(footer)
+
+        let container = NSView()
+        container.addSubview(root)
+        contentView = container
+
+        NSLayoutConstraint.activate([
+            root.topAnchor.constraint(equalTo: container.topAnchor),
+            root.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            root.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            root.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+
+            qrCard.widthAnchor.constraint(equalToConstant: 244),
+            qrCard.heightAnchor.constraint(equalToConstant: 274),
+            qrImageView.topAnchor.constraint(equalTo: qrCard.topAnchor, constant: 6),
+            qrImageView.bottomAnchor.constraint(equalTo: qrCard.bottomAnchor, constant: -6),
+            qrImageView.leadingAnchor.constraint(equalTo: qrCard.leadingAnchor, constant: 6),
+            qrImageView.trailingAnchor.constraint(equalTo: qrCard.trailingAnchor, constant: -6),
+
+            footer.widthAnchor.constraint(equalToConstant: 280)
+        ])
+
+        refreshQRImage()
+        container.layoutSubtreeIfNeeded()
+        setContentSize(root.fittingSize)
+    }
+
+    private static func loadSponsorImage(named filename: String) -> NSImage? {
+        if let bundleRes = Bundle.main.resourceURL?.appendingPathComponent(filename),
+           let img = NSImage(contentsOf: bundleRes) {
+            return img
+        }
+        let devPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("Resources/\(filename)")
+        return NSImage(contentsOf: devPath)
+    }
+
+    @objc private func channelChanged() {
+        refreshQRImage()
+    }
+
+    private func refreshQRImage() {
+        qrImageView.image = (segment.selectedSegment == 0) ? wechatImage : alipayImage
+    }
+
+    @objc private func openKofi() {
+        if let url = URL(string: "https://ko-fi.com/clarktang") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func closeSheet() {
+        hostWindow?.endSheet(self)
     }
 }
