@@ -92,6 +92,90 @@ private final class SidebarNavItemView: NSControl {
     }
 }
 
+/// Compact per-parameter "恢复默认" icon button (`arrow.counterclockwise`).
+/// Lights up with accent tint when a row's value differs from default, and dims subtly at default.
+private final class InlineResetButton: NSButton {
+    private var trackingArea: NSTrackingArea?
+    private var isHovered = false { didSet { refreshVisuals() } }
+    var isModified = false {
+        didSet {
+            isEnabled = isModified
+            refreshVisuals()
+        }
+    }
+
+    init(defaultHint: String, target: AnyObject?, action: Selector, tag: Int) {
+        super.init(frame: .zero)
+        self.target = target
+        self.action = action
+        self.tag = tag
+        wantsLayer = true
+        isBordered = false
+        translatesAutoresizingMaskIntoConstraints = false
+        layer?.cornerRadius = 5
+        toolTip = "恢复默认（\(defaultHint)）"
+
+        if let sym = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: "恢复默认") {
+            image = sym.withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        } else {
+            title = "↺"
+        }
+
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 22),
+            heightAnchor.constraint(equalToConstant: 22)
+        ])
+        isEnabled = false
+        refreshVisuals()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshVisuals()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+    }
+
+    private func refreshVisuals() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isModified {
+                contentTintColor = isHovered ? .controlAccentColor : .secondaryLabelColor
+                alphaValue = isHovered ? 1.0 : 0.88
+                layer?.backgroundColor = isHovered
+                    ? NSColor.labelColor.withAlphaComponent(0.08).cgColor
+                    : NSColor.clear.cgColor
+            } else {
+                contentTintColor = .tertiaryLabelColor
+                alphaValue = 0.22
+                layer?.backgroundColor = NSColor.clear.cgColor
+            }
+        }
+    }
+}
+
 /// Elevated modern grouped card (`controlBackgroundColor` — crisp white in Light Mode,
 /// subtle dark charcoal in Dark Mode, matching macOS Sequoia System Settings).
 private final class ModernSettingsCard: NSView {
@@ -196,6 +280,21 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    private enum ResetField: Int, CaseIterable {
+        case iconSize = 1
+        case iconSpacing
+        case edgeMargin
+        case hoverScale
+        case edge
+        case verticalAlignment
+        case screenMode
+        case autoHide
+        case collapseDelay
+        case animationDuration
+        case edgeTriggerWidth
+        case clickActiveToHide
+    }
+
     private var settings: DockSettings
     private let onSettingsChanged: (DockSettings) -> Void
     private let onExportBackup: (NSWindow) -> Void
@@ -203,10 +302,14 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let onOpenAccessibilityGuide: () -> Void
     var onVisibilityChanged: ((Bool) -> Void)?
 
+    private var currentSection: Section = .appearance
     private var navItems: [Section: SidebarNavItemView] = [:]
     private var sectionPanes: [Section: NSView] = [:]
+    private var inlineResetButtons: [ResetField: InlineResetButton] = [:]
     private let headerTitleField = NSTextField(labelWithString: "")
     private let headerSubtitleField = NSTextField(labelWithString: "")
+    private let sectionResetButton = NSButton(title: "恢复默认", target: nil, action: nil)
+    private let defaultHKBtn = NSButton(title: "恢复默认", target: nil, action: nil)
 
     // Appearance controls
     private let iconSizeSlider = NSSlider(value: 38, minValue: 28, maxValue: 56, target: nil, action: nil)
@@ -260,7 +363,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         self.onOpenAccessibilityGuide = onOpenAccessibilityGuide
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 452),
+            contentRect: NSRect(x: 0, y: 0, width: 650, height: 460),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -269,6 +372,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
+        // Critical in an `.accessory` (LSUIElement) app: prevent AppKit from hiding Settings
+        // when the user clicks the desktop or another app, and include it in Mission Control!
+        win.hidesOnDeactivate = false
+        win.collectionBehavior = [.moveToActiveSpace, .managed, .participatesInCycle]
         win.isReleasedWhenClosed = false
         super.init(window: win)
         win.delegate = self
@@ -313,7 +420,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Modern Split-Sidebar Layout
 
     private func buildSplitLayout(in win: NSWindow) {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 452))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 650, height: 460))
 
         // Left frosted sidebar
         let sidebar = NSVisualEffectView()
@@ -381,9 +488,17 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         headerSubtitleField.textColor = .secondaryLabelColor
         headerSubtitleField.translatesAutoresizingMaskIntoConstraints = false
 
+        sectionResetButton.bezelStyle = .rounded
+        sectionResetButton.controlSize = .small
+        sectionResetButton.toolTip = "将当前页面的所有可调节参数恢复为默认值"
+        sectionResetButton.target = self
+        sectionResetButton.action = #selector(resetCurrentSectionClicked)
+        sectionResetButton.translatesAutoresizingMaskIntoConstraints = false
+
         let bodyHost = NSView()
         bodyHost.translatesAutoresizingMaskIntoConstraints = false
         detailPane.addSubview(headerTitleField)
+        detailPane.addSubview(sectionResetButton)
         detailPane.addSubview(headerSubtitleField)
         detailPane.addSubview(bodyHost)
 
@@ -430,6 +545,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             headerTitleField.topAnchor.constraint(equalTo: detailPane.topAnchor, constant: 28),
             headerTitleField.leadingAnchor.constraint(equalTo: detailPane.leadingAnchor, constant: 28),
 
+            sectionResetButton.trailingAnchor.constraint(equalTo: detailPane.trailingAnchor, constant: -28),
+            sectionResetButton.centerYAnchor.constraint(equalTo: headerTitleField.centerYAnchor),
+
             headerSubtitleField.topAnchor.constraint(equalTo: headerTitleField.bottomAnchor, constant: 4),
             headerSubtitleField.leadingAnchor.constraint(equalTo: headerTitleField.leadingAnchor),
             headerSubtitleField.trailingAnchor.constraint(equalTo: detailPane.trailingAnchor, constant: -28),
@@ -448,10 +566,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private func buildAppearanceSection() -> NSView {
         let stack = makeBodyStack()
         let card = ModernSettingsCard(rows: [
-            sliderRow("图标大小", subtitle: "副 Dock 内单个应用图标尺寸（28–56 pt）", slider: iconSizeSlider, readout: iconSizeLabel),
-            sliderRow("图标间距", subtitle: "相邻两个图标之间的留白距离", slider: spacingSlider, readout: spacingLabel),
-            sliderRow("屏幕边距", subtitle: "副 Dock 面板距离屏幕物理边缘的间隙", slider: marginSlider, readout: marginLabel),
-            sliderRow("悬停放大", subtitle: "鼠标移到图标上时的弹性放大比例", slider: hoverSlider, readout: hoverLabel)
+            sliderRow("图标大小", subtitle: "副 Dock 内单个应用图标尺寸（28–56 pt）", slider: iconSizeSlider, readout: iconSizeLabel, reset: (.iconSize, "38 pt")),
+            sliderRow("图标间距", subtitle: "相邻两个图标之间的留白距离", slider: spacingSlider, readout: spacingLabel, reset: (.iconSpacing, "11 pt")),
+            sliderRow("屏幕边距", subtitle: "副 Dock 面板距离屏幕物理边缘的间隙", slider: marginSlider, readout: marginLabel, reset: (.edgeMargin, "16 pt")),
+            sliderRow("悬停放大", subtitle: "鼠标移到图标上时的弹性放大比例", slider: hoverSlider, readout: hoverLabel, reset: (.hoverScale, "1.22×"))
         ])
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -468,13 +586,13 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         screenPopup.action = #selector(screenEdited)
         screenPopup.controlSize = .regular
         screenPopup.translatesAutoresizingMaskIntoConstraints = false
-        screenPopup.widthAnchor.constraint(lessThanOrEqualToConstant: 210).isActive = true
+        screenPopup.widthAnchor.constraint(lessThanOrEqualToConstant: 190).isActive = true
         rebuildScreenPopup()
 
         let card = ModernSettingsCard(rows: [
-            controlRow("停靠侧边", subtitle: "直接按住副 Dock 顶部横条或空白处拖动也可换边", control: edgeSegment),
-            controlRow("垂直对齐", subtitle: "拖动松手时会根据整个栏体的中点自动吸附", control: alignSegment),
-            controlRow("目标显示器", subtitle: "多屏环境下固定在某块屏幕或跟随光标切换", control: screenPopup)
+            controlRow("停靠侧边", subtitle: "直接按住副 Dock 顶部横条或空白处拖动也可换边", control: edgeSegment, reset: (.edge, "右侧")),
+            controlRow("垂直对齐", subtitle: "拖动松手时会根据整个栏体的中点自动吸附", control: alignSegment, reset: (.verticalAlignment, "居中")),
+            controlRow("目标显示器", subtitle: "多屏环境下固定在某块屏幕或跟随光标切换", control: screenPopup, reset: (.screenMode, "主显示器"))
         ])
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -507,9 +625,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             self.settings.hotkey = newBinding
             self.publishChange()
         }
-        let defaultHKBtn = NSButton(title: "默认", target: self, action: #selector(resetDefaultHotkey))
+        defaultHKBtn.target = self
+        defaultHKBtn.action = #selector(resetDefaultHotkey)
         defaultHKBtn.bezelStyle = .rounded
         defaultHKBtn.controlSize = .small
+        defaultHKBtn.toolTip = "恢复默认快捷键（⌃⌥D）"
         let clearHKBtn = NSButton(title: "清除", target: self, action: #selector(clearHotkey))
         clearHKBtn.bezelStyle = .rounded
         clearHKBtn.controlSize = .small
@@ -518,16 +638,16 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         hkStack.alignment = .centerY
 
         let card1 = ModernSettingsCard(rows: [
-            controlRow("边缘自动隐藏", subtitle: "移近屏幕边缘自动展开，静止零轮询", control: autoHideSwitch),
-            sliderRow("收起延迟", subtitle: nil, slider: delaySlider, readout: delayLabel),
-            sliderRow("动画时长", subtitle: nil, slider: durationSlider, readout: durationLabel),
-            sliderRow("感应区宽度", subtitle: nil, slider: triggerSlider, readout: triggerLabel)
+            controlRow("边缘自动隐藏", subtitle: "移近屏幕边缘自动展开，静止零轮询", control: autoHideSwitch, reset: (.autoHide, "关")),
+            sliderRow("收起延迟", subtitle: nil, slider: delaySlider, readout: delayLabel, reset: (.collapseDelay, "0.35 秒")),
+            sliderRow("动画时长", subtitle: nil, slider: durationSlider, readout: durationLabel, reset: (.animationDuration, "0.18 秒")),
+            sliderRow("感应区宽度", subtitle: nil, slider: triggerSlider, readout: triggerLabel, reset: (.edgeTriggerWidth, "6 pt"))
         ])
         stack.addArrangedSubview(card1)
         card1.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         let card2 = ModernSettingsCard(rows: [
-            controlRow("再次点击隐藏前台应用", subtitle: "类似 ⌘H 快捷收起当前最前窗口", control: clickToHideSwitch),
+            controlRow("再次点击隐藏前台应用", subtitle: "类似 ⌘H 快捷收起当前最前窗口", control: clickToHideSwitch, reset: (.clickActiveToHide, "开")),
             controlRow("从系统主 Dock 拖入", subtitle: "辅助功能授权状态", control: dockDragControl),
             controlRow("展开 / 收起快捷键", subtitle: nil, control: hkStack)
         ])
@@ -575,7 +695,23 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         return stack
     }
 
-    private func controlRow(_ title: String, subtitle: String?, control: NSView) -> NSView {
+    private func makeResetButton(for spec: (field: ResetField, defaultHint: String)) -> InlineResetButton {
+        let btn = InlineResetButton(
+            defaultHint: spec.defaultHint,
+            target: self,
+            action: #selector(inlineResetClicked(_:)),
+            tag: spec.field.rawValue
+        )
+        inlineResetButtons[spec.field] = btn
+        return btn
+    }
+
+    private func controlRow(
+        _ title: String,
+        subtitle: String?,
+        control: NSView,
+        reset: (field: ResetField, defaultHint: String)? = nil
+    ) -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
 
@@ -597,42 +733,60 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             textStack.addArrangedSubview(sub)
         }
 
-        control.translatesAutoresizingMaskIntoConstraints = false
+        let trailingView: NSView
+        if let reset {
+            let resetBtn = makeResetButton(for: reset)
+            let wrap = NSStackView(views: [control, resetBtn])
+            wrap.orientation = .horizontal
+            wrap.alignment = .centerY
+            wrap.spacing = 6
+            trailingView = wrap
+        } else {
+            trailingView = control
+        }
+
+        trailingView.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(textStack)
-        row.addSubview(control)
+        row.addSubview(trailingView)
 
         let vPad: CGFloat = subtitle == nil ? 9 : 10
         NSLayoutConstraint.activate([
             textStack.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 16),
             textStack.topAnchor.constraint(equalTo: row.topAnchor, constant: vPad),
             textStack.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -vPad),
-            textStack.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -12),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingView.leadingAnchor, constant: -12),
 
-            control.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16),
-            control.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+            trailingView.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14),
+            trailingView.centerYAnchor.constraint(equalTo: row.centerYAnchor)
         ])
         return row
     }
 
-    private func sliderRow(_ title: String, subtitle: String?, slider: NSSlider, readout: NSTextField) -> NSView {
+    private func sliderRow(
+        _ title: String,
+        subtitle: String?,
+        slider: NSSlider,
+        readout: NSTextField,
+        reset: (field: ResetField, defaultHint: String)
+    ) -> NSView {
         slider.controlSize = .small
         slider.target = self
         slider.action = #selector(sliderEdited)
         slider.isContinuous = true
         slider.translatesAutoresizingMaskIntoConstraints = false
-        slider.widthAnchor.constraint(equalToConstant: 148).isActive = true
+        slider.widthAnchor.constraint(equalToConstant: 134).isActive = true
 
         readout.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
         readout.textColor = .secondaryLabelColor
         readout.alignment = .right
         readout.translatesAutoresizingMaskIntoConstraints = false
-        readout.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        readout.widthAnchor.constraint(equalToConstant: 50).isActive = true
 
         let inner = NSStackView(views: [slider, readout])
         inner.orientation = .horizontal
         inner.alignment = .centerY
-        inner.spacing = 8
-        return controlRow(title, subtitle: subtitle, control: inner)
+        inner.spacing = 6
+        return controlRow(title, subtitle: subtitle, control: inner, reset: reset)
     }
 
     @objc private func navItemClicked(_ sender: SidebarNavItemView) {
@@ -642,6 +796,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func selectSection(_ section: Section) {
+        currentSection = section
         headerTitleField.stringValue = section.sidebarTitle
         headerSubtitleField.stringValue = section.headerSubtitle
         for (s, item) in navItems {
@@ -650,6 +805,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         for (s, pane) in sectionPanes {
             pane.isHidden = (s != section)
         }
+        updateResetButtonsState()
     }
 
     // MARK: State Synchronization
@@ -713,6 +869,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         recorderButton.binding = settings.hotkey
 
         updateReadoutLabels()
+        updateResetButtonsState()
         updateAccessibilityStatusUI()
     }
 
@@ -748,10 +905,108 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             syncControls()
         } else {
             updateReadoutLabels()
+            updateResetButtonsState()
             delaySlider.isEnabled = settings.autoHide
             triggerSlider.isEnabled = settings.autoHide
         }
         onSettingsChanged(settings)
+    }
+
+    /// Pure helper checking whether any adjustable parameter in `sectionRawValue` differs from `DockSettings()`.
+    static func isSectionModified(_ sectionRawValue: Int, settings: DockSettings) -> Bool {
+        let def = DockSettings()
+        switch Section(rawValue: sectionRawValue) {
+        case .appearance:
+            return settings.iconSize != def.iconSize
+                || settings.iconSpacing != def.iconSpacing
+                || settings.edgeMargin != def.edgeMargin
+                || abs(settings.hoverScale - def.hoverScale) > 0.001
+        case .position:
+            return settings.edge != def.edge
+                || settings.verticalAlignment != def.verticalAlignment
+                || settings.screenMode != def.screenMode
+        case .interaction:
+            return settings.autoHide != def.autoHide
+                || abs(settings.collapseDelay - def.collapseDelay) > 0.001
+                || abs(settings.animationDuration - def.animationDuration) > 0.001
+                || settings.edgeTriggerWidth != def.edgeTriggerWidth
+                || settings.clickActiveToHide != def.clickActiveToHide
+                || settings.hotkey != def.hotkey
+        case .backup, .none:
+            return false
+        }
+    }
+
+    private func isFieldModified(_ field: ResetField) -> Bool {
+        let def = DockSettings()
+        switch field {
+        case .iconSize: return settings.iconSize != def.iconSize
+        case .iconSpacing: return settings.iconSpacing != def.iconSpacing
+        case .edgeMargin: return settings.edgeMargin != def.edgeMargin
+        case .hoverScale: return abs(settings.hoverScale - def.hoverScale) > 0.001
+        case .edge: return settings.edge != def.edge
+        case .verticalAlignment: return settings.verticalAlignment != def.verticalAlignment
+        case .screenMode: return settings.screenMode != def.screenMode
+        case .autoHide: return settings.autoHide != def.autoHide
+        case .collapseDelay: return abs(settings.collapseDelay - def.collapseDelay) > 0.001
+        case .animationDuration: return abs(settings.animationDuration - def.animationDuration) > 0.001
+        case .edgeTriggerWidth: return settings.edgeTriggerWidth != def.edgeTriggerWidth
+        case .clickActiveToHide: return settings.clickActiveToHide != def.clickActiveToHide
+        }
+    }
+
+    private func updateResetButtonsState() {
+        for (field, button) in inlineResetButtons {
+            button.isModified = isFieldModified(field)
+        }
+        defaultHKBtn.isEnabled = (settings.hotkey != .defaultToggle)
+        sectionResetButton.isHidden = (currentSection == .backup)
+        sectionResetButton.isEnabled = Self.isSectionModified(currentSection.rawValue, settings: settings)
+    }
+
+    @objc private func inlineResetClicked(_ sender: NSButton) {
+        guard let field = ResetField(rawValue: sender.tag) else { return }
+        let def = DockSettings()
+        switch field {
+        case .iconSize: settings.iconSize = def.iconSize
+        case .iconSpacing: settings.iconSpacing = def.iconSpacing
+        case .edgeMargin: settings.edgeMargin = def.edgeMargin
+        case .hoverScale: settings.hoverScale = def.hoverScale
+        case .edge: settings.edge = def.edge
+        case .verticalAlignment: settings.verticalAlignment = def.verticalAlignment
+        case .screenMode: settings.screenMode = def.screenMode
+        case .autoHide: settings.autoHide = def.autoHide
+        case .collapseDelay: settings.collapseDelay = def.collapseDelay
+        case .animationDuration: settings.animationDuration = def.animationDuration
+        case .edgeTriggerWidth: settings.edgeTriggerWidth = def.edgeTriggerWidth
+        case .clickActiveToHide: settings.clickActiveToHide = def.clickActiveToHide
+        }
+        publishChange()
+    }
+
+    @objc private func resetCurrentSectionClicked() {
+        let def = DockSettings()
+        switch currentSection {
+        case .appearance:
+            settings.iconSize = def.iconSize
+            settings.iconSpacing = def.iconSpacing
+            settings.edgeMargin = def.edgeMargin
+            settings.hoverScale = def.hoverScale
+        case .position:
+            settings.edge = def.edge
+            settings.verticalAlignment = def.verticalAlignment
+            settings.screenMode = def.screenMode
+        case .interaction:
+            settings.autoHide = def.autoHide
+            settings.collapseDelay = def.collapseDelay
+            settings.animationDuration = def.animationDuration
+            settings.edgeTriggerWidth = def.edgeTriggerWidth
+            settings.clickActiveToHide = def.clickActiveToHide
+            settings.hotkey = def.hotkey
+        case .backup:
+            return
+        }
+        publishChange()
     }
 
     // MARK: Actions

@@ -16,11 +16,16 @@ final class DockStore {
     private(set) var entries: [DockEntry]
     let defaults: UserDefaults
 
+    /// Number of entries currently anchored in the permanent top pinned zone (`0 ..< pinnedCount`).
+    var pinnedCount: Int {
+        entries.prefix(while: \.isPinned).count
+    }
+
     init(defaults: UserDefaults = DockStore.defaults) {
         self.defaults = defaults
         if let data = defaults.data(forKey: Self.entriesKey),
            let saved = try? PropertyListDecoder().decode([DockEntry].self, from: data) {
-            entries = saved
+            entries = Self.normalizedPinnedOrder(saved)
         } else {
             let defaultApps: [(String, String)] = [
                 ("com.apple.finder", "/System/Library/CoreServices/Finder.app"),
@@ -34,6 +39,12 @@ final class DockStore {
         }
     }
 
+    private static func normalizedPinnedOrder(_ list: [DockEntry]) -> [DockEntry] {
+        let pinned = list.filter(\.isPinned)
+        let unpinned = list.filter { !$0.isPinned }
+        return pinned + unpinned
+    }
+
     func contains(id: String) -> Bool {
         entries.contains { $0.id == id }
     }
@@ -43,7 +54,11 @@ final class DockStore {
         if entry.kind != .divider {
             guard !entries.contains(where: { $0.id == entry.id }) else { return false }
         }
-        entries.append(entry)
+        if entry.isPinned {
+            entries.insert(entry, at: pinnedCount)
+        } else {
+            entries.append(entry)
+        }
         save()
         return true
     }
@@ -53,19 +68,28 @@ final class DockStore {
         if entry.kind != .divider {
             guard !entries.contains(where: { $0.id == entry.id }) else { return false }
         }
-        let clamped = min(max(0, index), entries.count)
+        let lower = entry.isPinned ? 0 : pinnedCount
+        let upper = entry.isPinned ? pinnedCount : entries.count
+        let clamped = min(max(lower, index), upper)
         entries.insert(entry, at: clamped)
         save()
         return true
     }
 
-    /// Inserts `entry` at `index`, or moves the existing matching entry to `index` if already pinned.
+    /// Inserts `entry` at `index`, or moves the existing matching entry to `index` if already pinned in the Dock
+    /// (preserving its `isPinned` top-zone membership and clamping to its valid zone).
     func insertOrMove(_ entry: DockEntry, at index: Int) {
         if entry.kind != .divider, let existingIdx = entries.firstIndex(where: { $0.id == entry.id }) {
-            entries.remove(at: existingIdx)
+            let existing = entries.remove(at: existingIdx)
+            var merged = entry
+            merged.isPinned = existing.isPinned
+            merged.folderDisplayMode = merged.folderDisplayMode ?? existing.folderDisplayMode
+            merged.title = merged.title ?? existing.title
             let adjusted = existingIdx < index ? index - 1 : index
-            let clamped = min(max(0, adjusted), entries.count)
-            entries.insert(entry, at: clamped)
+            let lower = merged.isPinned ? 0 : pinnedCount
+            let upper = merged.isPinned ? pinnedCount : entries.count
+            let clamped = min(max(lower, adjusted), upper)
+            entries.insert(merged, at: clamped)
             save()
             return
         }
@@ -84,11 +108,50 @@ final class DockStore {
         save()
     }
 
+    func updateFolderDisplayMode(for id: String, mode: FolderDisplayMode) {
+        guard let idx = entries.firstIndex(where: { $0.id == id }),
+              entries[idx].kind == .folder else { return }
+        entries[idx].folderDisplayMode = (mode == .automatic) ? nil : mode
+        save()
+    }
+
+    /// Pins or unpins an item to/from the permanent top zone of RightSideDock.
+    /// Returns the new `isPinned` state (`false` if not found or divider).
+    @discardableResult
+    func setPinned(_ id: String, pinned: Bool) -> Bool {
+        guard let idx = entries.firstIndex(where: { $0.id == id }),
+              entries[idx].kind != .divider else { return false }
+        guard entries[idx].isPinned != pinned else { return pinned }
+        var item = entries.remove(at: idx)
+        item.isPinned = pinned
+        // Both pinning (appending to end of pinned zone) and unpinning (placing at top of normal zone)
+        // land cleanly at the new `pinnedCount` boundary!
+        entries.insert(item, at: pinnedCount)
+        save()
+        return item.isPinned
+    }
+
+    @discardableResult
+    func togglePinned(_ id: String) -> Bool {
+        guard let existing = entries.first(where: { $0.id == id }),
+              existing.kind != .divider else { return false }
+        return setPinned(id, pinned: !existing.isPinned)
+    }
+
     func move(_ id: String, to destination: Int) {
         guard let source = entries.firstIndex(where: { $0.id == id }),
-              entries.indices.contains(destination), source != destination else { return }
+              entries.indices.contains(destination) else { return }
+        let isItemPinned = entries[source].isPinned
+        let pCount = pinnedCount
+        let clamped: Int
+        if isItemPinned {
+            clamped = min(max(0, destination), max(0, pCount - 1))
+        } else {
+            clamped = min(max(pCount, destination), entries.count - 1)
+        }
+        guard source != clamped else { return }
         let entry = entries.remove(at: source)
-        entries.insert(entry, at: destination)
+        entries.insert(entry, at: clamped)
         save()
     }
 
@@ -100,7 +163,7 @@ final class DockStore {
                 deduplicated.append(entry)
             }
         }
-        entries = deduplicated
+        entries = Self.normalizedPinnedOrder(deduplicated)
         save()
     }
 

@@ -8,6 +8,28 @@ enum DockEntryKind: String, Codable {
     case divider
 }
 
+enum FolderDisplayMode: String, Codable, CaseIterable {
+    case automatic
+    case list
+    case preview
+
+    var title: String {
+        switch self {
+        case .automatic: return "自动"
+        case .list: return "列表"
+        case .preview: return "预览"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .automatic: return "sparkles"
+        case .list: return "list.bullet"
+        case .preview: return "square.grid.2x2"
+        }
+    }
+}
+
 /// Represents a single item in RightSideDock.
 /// Backward-compatible with v1 PropertyList dictionaries (`{ bundleID, path? }`)
 /// that predate the `kind` discriminator.
@@ -21,6 +43,19 @@ struct DockEntry: Codable, Equatable {
     var urlString: String?
     /// Optional custom display label (used primarily for `.url` or `.folder`).
     var title: String?
+    /// Preferred popover presentation mode for `.folder` entries (defaults to `.automatic` when `nil`).
+    var folderDisplayMode: FolderDisplayMode?
+    /// Whether this entry is pinned to the permanent top zone of RightSideDock (`nil` / `false` = normal zone).
+    var isPinnedToTop: Bool?
+
+    var effectiveFolderDisplayMode: FolderDisplayMode {
+        folderDisplayMode ?? .automatic
+    }
+
+    var isPinned: Bool {
+        get { kind != .divider && (isPinnedToTop == true) }
+        set { isPinnedToTop = (kind != .divider && newValue) ? true : nil }
+    }
 
     // MARK: Convenience constructors
 
@@ -30,17 +65,20 @@ struct DockEntry: Codable, Equatable {
         self.path = path
         self.urlString = nil
         self.title = nil
+        self.folderDisplayMode = nil
+        self.isPinnedToTop = nil
     }
 
     static func app(bundleID: String, path: String? = nil) -> DockEntry {
         DockEntry(bundleID: bundleID, path: path)
     }
 
-    static func folder(path: String, title: String? = nil) -> DockEntry {
+    static func folder(path: String, title: String? = nil, displayMode: FolderDisplayMode? = nil) -> DockEntry {
         let standardized = (path as NSString).standardizingPath
         var entry = DockEntry(bundleID: "", path: standardized)
         entry.kind = .folder
         entry.title = title
+        entry.folderDisplayMode = displayMode
         return entry
     }
 
@@ -94,6 +132,8 @@ struct DockEntry: Codable, Equatable {
         case path
         case urlString
         case title
+        case folderDisplayMode
+        case isPinnedToTop
     }
 
     init(from decoder: Decoder) throws {
@@ -104,6 +144,9 @@ struct DockEntry: Codable, Equatable {
         self.path = try container.decodeIfPresent(String.self, forKey: .path)
         self.urlString = try container.decodeIfPresent(String.self, forKey: .urlString)
         self.title = try container.decodeIfPresent(String.self, forKey: .title)
+        self.folderDisplayMode = try container.decodeIfPresent(FolderDisplayMode.self, forKey: .folderDisplayMode)
+        let rawPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinnedToTop)
+        self.isPinnedToTop = (decodedKind != .divider && rawPinned == true) ? true : nil
     }
 
     func encode(to encoder: Encoder) throws {
@@ -113,6 +156,8 @@ struct DockEntry: Codable, Equatable {
         try container.encodeIfPresent(path, forKey: .path)
         try container.encodeIfPresent(urlString, forKey: .urlString)
         try container.encodeIfPresent(title, forKey: .title)
+        try container.encodeIfPresent(folderDisplayMode, forKey: .folderDisplayMode)
+        try container.encodeIfPresent(isPinned ? true : nil, forKey: .isPinnedToTop)
     }
 
     // MARK: Resolution & Display
@@ -200,15 +245,16 @@ struct DockEntry: Codable, Equatable {
     }
 
     func toolTipText(resolvedURL: URL?) -> String {
-        let name = displayName(resolvedURL: resolvedURL)
+        let rawName = displayName(resolvedURL: resolvedURL)
+        let name = isPinned ? "\(rawName)（已置顶）" : rawName
         let available = kind == .divider || resolvedURL != nil
         switch kind {
         case .app:
-            return available ? name : "\(name)（未找到应用）"
+            return available ? name : "\(rawName)（未找到应用）"
         case .folder:
-            return available ? "\(name)\n\(path ?? "")" : "\(name)（未找到文件夹）"
+            return available ? "\(name)\n\(path ?? "")" : "\(rawName)（未找到文件夹）"
         case .url:
-            if let raw = urlString, raw != name {
+            if let raw = urlString, raw != rawName {
                 return "\(name)\n\(raw)"
             }
             return name

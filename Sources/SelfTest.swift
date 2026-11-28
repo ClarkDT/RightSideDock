@@ -298,6 +298,109 @@ enum SelfTest {
               && leftStatusIcon.isTemplate && leftStatusIcon.size == NSSize(width: 18, height: 18),
               "StatusBarController renders 18x18 template icons for left and right dock edges")
 
+        // 11. Folder display modes (Auto / List / Preview) & background Settings z-order helper.
+        let folderDefault = DockEntry.folder(path: "/tmp")
+        check(folderDefault.folderDisplayMode == nil && folderDefault.effectiveFolderDisplayMode == .automatic,
+              "Folder DockEntry defaults to .automatic display mode")
+
+        let folderStore = DockStore(defaults: defaults)
+        folderStore.replaceAll(with: [folderDefault])
+        folderStore.updateFolderDisplayMode(for: folderDefault.id, mode: .preview)
+        let reloadedPreview = DockStore(defaults: defaults).entries.first
+        check(reloadedPreview?.effectiveFolderDisplayMode == .preview,
+              "DockStore persists explicit .preview folder display mode")
+        folderStore.updateFolderDisplayMode(for: folderDefault.id, mode: .automatic)
+        let reloadedAuto = DockStore(defaults: defaults).entries.first
+        check(reloadedAuto?.folderDisplayMode == nil && reloadedAuto?.effectiveFolderDisplayMode == .automatic,
+              "DockStore resets folderDisplayMode to nil when .automatic is chosen")
+
+        check(FolderPopoverController.resolveEffectiveMode(preferred: .automatic, itemCount: 8, previewableMediaCount: 0) == .preview,
+              "Automatic folder mode selects .preview for compact folders (<= 12 items)")
+        check(FolderPopoverController.resolveEffectiveMode(preferred: .automatic, itemCount: 24, previewableMediaCount: 16) == .preview,
+              "Automatic folder mode selects .preview for media-heavy folders")
+        check(FolderPopoverController.resolveEffectiveMode(preferred: .automatic, itemCount: 25, previewableMediaCount: 2) == .list,
+              "Automatic folder mode selects .list for larger general folders (> 12 non-media items)")
+        check(FolderPopoverController.resolveEffectiveMode(preferred: .list, itemCount: 4, previewableMediaCount: 4) == .list
+              && FolderPopoverController.resolveEffectiveMode(preferred: .preview, itemCount: 40, previewableMediaCount: 0) == .preview,
+              "Explicit .list and .preview folder modes override automatic heuristic")
+
+        let mockZStack: [(windowNumber: Int, ownerPID: pid_t)] = [
+            (windowNumber: 501, ownerPID: 200), // Safari front window
+            (windowNumber: 480, ownerPID: 150), // Finder window
+            (windowNumber: 412, ownerPID: 999), // RightSideDock Settings window
+            (windowNumber: 310, ownerPID: 300)  // Terminal window behind Settings
+        ]
+        check(AppFocus.windowNumberImmediatelyAbove(targetWindowNumber: 412, ownPID: 999, inNormalLayerWindows: mockZStack) == 480,
+              "AppFocus.windowNumberImmediatelyAbove finds exact foreign window right above background Settings")
+        let frontZStack: [(windowNumber: Int, ownerPID: pid_t)] = [
+            (windowNumber: 412, ownerPID: 999),
+            (windowNumber: 310, ownerPID: 300)
+        ]
+        check(AppFocus.windowNumberImmediatelyAbove(targetWindowNumber: 412, ownPID: 999, inNormalLayerWindows: frontZStack) == nil,
+              "AppFocus.windowNumberImmediatelyAbove returns nil when Settings is already topmost normal window")
+
+        // 12. Pinned-top zone ("置顶 / 取消置顶") & per-section Settings default-reset checks.
+        let pinStore = DockStore(defaults: defaults)
+        pinStore.replaceAll(with: [
+            DockEntry(bundleID: "p.a"),
+            DockEntry(bundleID: "p.b"),
+            DockEntry(bundleID: "p.c")
+        ])
+        check(pinStore.pinnedCount == 0, "pinnedCount starts at 0 when no entries are pinned")
+        let didPinC = pinStore.togglePinned("p.c")
+        check(didPinC && pinStore.pinnedCount == 1 && pinStore.entries.map(\.id) == ["p.c", "p.a", "p.b"],
+              "togglePinned moves pinned entry into permanent top zone")
+        pinStore.togglePinned("p.b")
+        check(pinStore.pinnedCount == 2 && pinStore.entries.map(\.id) == ["p.c", "p.b", "p.a"],
+              "pinning a second entry appends it to the end of the top pinned zone")
+        pinStore.move("p.a", to: 0)
+        check(pinStore.entries.map(\.id) == ["p.c", "p.b", "p.a"],
+              "unpinned entry cannot be dragged above pinned top zone")
+        pinStore.move("p.c", to: 2)
+        check(pinStore.entries.map(\.id) == ["p.b", "p.c", "p.a"],
+              "pinned entry reorders within pinned zone without crossing into unpinned zone")
+        pinStore.insert(DockEntry(bundleID: "p.new"), at: 0)
+        check(pinStore.entries.map(\.id) == ["p.b", "p.c", "p.new", "p.a"],
+              "inserting a new unpinned item at 0 clamps cleanly right below pinned top zone")
+        let didUnpinB = pinStore.togglePinned("p.b")
+        check(!didUnpinB && pinStore.pinnedCount == 1 && pinStore.entries.map(\.id) == ["p.c", "p.b", "p.new", "p.a"],
+              "unpinning moves entry cleanly to the top of normal zone and persists")
+        let reloadedPins = DockStore(defaults: defaults)
+        check(reloadedPins.pinnedCount == 1 && reloadedPins.entries.first?.id == "p.c" && reloadedPins.entries.first?.isPinned == true,
+              "DockStore persists isPinnedToTop state across UserDefaults reloads")
+
+        _ = NSApplication.shared
+        let testSettings = DockSettings()
+        let testDockView = RightSideDockView(store: reloadedPins, settings: testSettings, observeSystemEvents: false)
+        let hostPanel = FloatingDockPanel(contentRect: NSRect(x: 0, y: 0, width: testSettings.panelWidth, height: 300))
+        hostPanel.contentView = testDockView
+        let computedH = testDockView.panelHeight(maximum: 900)
+        hostPanel.setFrame(NSRect(x: 0, y: 0, width: testSettings.panelWidth, height: computedH), display: false)
+        testDockView.layoutSubtreeIfNeeded()
+        let layoutOK = testDockView.fixedPinnedHeaderCount == 1
+            && testDockView.scrollableUnpinnedCount == 3
+            && computedH > 0
+            && testDockView.moreButtonRecognitionSize == NSSize(width: 26, height: 10)
+        if !layoutOK {
+            print("  debug layout: pinned=\(testDockView.fixedPinnedHeaderCount) scroll=\(testDockView.scrollableUnpinnedCount) h=\(computedH) more=\(testDockView.moreButtonRecognitionSize)")
+        }
+        check(layoutOK,
+              "RightSideDockView isolates pinned items above scroll/fade viewport and keeps 26x10 compact moreButton hit box")
+
+        let defSettings = DockSettings()
+        var modAppearance = DockSettings()
+        modAppearance.iconSize = 46
+        var modPosition = DockSettings()
+        modPosition.edge = .left
+        var modInteraction = DockSettings()
+        modInteraction.autoHide = true
+        check(!PreferencesWindowController.isSectionModified(0, settings: defSettings)
+              && PreferencesWindowController.isSectionModified(0, settings: modAppearance)
+              && !PreferencesWindowController.isSectionModified(1, settings: modAppearance)
+              && PreferencesWindowController.isSectionModified(1, settings: modPosition)
+              && PreferencesWindowController.isSectionModified(2, settings: modInteraction),
+              "PreferencesWindowController tracks default vs modified state per adjustable section")
+
         if let versionFile = try? String(contentsOfFile: "VERSION", encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines) {
             check(versionFile == appDefaultVersion, "VERSION file matches appDefaultVersion (\(versionFile))")

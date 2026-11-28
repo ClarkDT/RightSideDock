@@ -298,13 +298,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBarController = controller
     }
 
-    // MARK: System Main Dock -> RightSideDock Drag ("Move" from macOS Dock)
+    // MARK: System Main Dock -> RightSideDock Drag (Keep Original Icon in Main Dock)
 
     private func configureSystemDockDragMonitor() {
         systemDockDragMonitor.isPointInsideOwnPanel = { [weak self] pt in
             guard let self, !self.collapsed, let panel = self.panel else { return false }
             let pad = DockSettings.outerShadowPadding
             return panel.frame.insetBy(dx: pad, dy: pad).contains(pt)
+        }
+        systemDockDragMonitor.shouldAcceptDropAtPoint = { [weak self] pt in
+            guard let self, !self.collapsed, let panel = self.panel else { return false }
+            return panel.frame.insetBy(dx: 4, dy: 4).contains(pt)
         }
         systemDockDragMonitor.onDragMoved = { [weak self] screenPoint, _ in
             guard let self else { return }

@@ -31,6 +31,8 @@ final class DockItemButton: NSButton, NSDraggingSource {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+
     override func draw(_ dirtyRect: NSRect) {
         if isDividerItem {
             let lineWidth = max(18, bounds.width - 16)
@@ -188,7 +190,7 @@ final class DockItemButton: NSButton, NSDraggingSource {
     }
 }
 
-// MARK: - 2. 底部极简无底框「⋯」更多操作入口（悬停仅提亮三点，无跑道圆底框）
+// MARK: - 2. 底部极简无底框「⋯」更多操作入口（悬停仅提亮三点，无跑道圆底框，紧凑识别区对齐顶部空间）
 final class MoreTriggerButton: NSButton {
     private var trackingArea: NSTrackingArea?
 
@@ -196,6 +198,8 @@ final class MoreTriggerButton: NSButton {
         super.init(frame: frameRect)
         wantsLayer = true
         isBordered = false
+        imagePosition = .imageOnly
+        imageScaling = .scaleNone
         layer?.backgroundColor = nil
         alphaValue = 0.36
 
@@ -209,6 +213,8 @@ final class MoreTriggerButton: NSButton {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -437,15 +443,28 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     private let shadowContainer = NSView()
     private let visualEffectView = NSVisualEffectView()
     private let innerRimView = PassthroughView()
+
+    // Fixed top pinned zone (never scrolls, never enters the scroll fade mask)
+    private let pinnedContainer = FlippedView()
+    private let pinnedStackView = NSStackView()
+    private var pinnedHeight: NSLayoutConstraint!
+    private let pinnedSeparatorContainer = PassthroughView()
+    private let pinnedZoneSeparator = PassthroughView()
+    private var pinnedSeparatorHeight: NSLayoutConstraint!
+    private var pinnedSeparatorWidth: NSLayoutConstraint!
+
+    // Scrollable normal zone below the pinned separator line (with top/bottom fade mask)
     private let scrollMaskContainer = NSView()
     private let scrollFadeMaskLayer = CAGradientLayer()
     private let appsStackView = NSStackView()
+    private var appsStackTopConstraint: NSLayoutConstraint!
     private let iconScroll = NSScrollView()
     private let iconDocument = FlippedView()
     private var iconHeight: NSLayoutConstraint!
 
     private struct ReorderDrag {
         let button: DockItemButton
+        let isPinnedZone: Bool
         var restoreIndex: Int
     }
 
@@ -487,15 +506,25 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     private let dropSlotIndicator = PassthroughView()
     private let dragGrip = DragGripView(frame: .zero)
-    private let dividerPill = PassthroughView()
-    private let moreButton = MoreTriggerButton(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
+    private let moreButton = MoreTriggerButton(frame: NSRect(x: 0, y: 0, width: 26, height: 10))
+
+    private var allItemButtons: [DockItemButton] {
+        pinnedStackView.arrangedSubviews.compactMap { $0 as? DockItemButton }
+            + appsStackView.arrangedSubviews.compactMap { $0 as? DockItemButton }
+    }
+
+    var fixedPinnedHeaderCount: Int { pinnedStackView.arrangedSubviews.count }
+    var scrollableUnpinnedCount: Int { appsStackView.arrangedSubviews.count }
+    var moreButtonRecognitionSize: NSSize { moreButton.frame.size }
 
     private let cornerRadius: CGFloat = 20.0
     private let outerShadowPadding: CGFloat = DockSettings.outerShadowPadding
+    private let observeSystemEvents: Bool
 
-    init(store: DockStore, settings: DockSettings) {
+    init(store: DockStore, settings: DockSettings, observeSystemEvents: Bool = true) {
         self.store = store
         self.settings = settings
+        self.observeSystemEvents = observeSystemEvents
         super.init(frame: NSRect(x: 0, y: 0, width: settings.panelWidth, height: 1))
         setupUI()
         rebuildIcons()
@@ -507,6 +536,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         let old = settings
         guard newSettings != old else { return }
         settings = newSettings
+        pinnedStackView.spacing = settings.iconSpacing
         appsStackView.spacing = settings.iconSpacing
 
         if newSettings.edge != old.edge {
@@ -515,7 +545,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             return
         }
         if newSettings.hoverScale != old.hoverScale {
-            for case let button as DockItemButton in appsStackView.arrangedSubviews {
+            for button in allItemButtons {
                 button.hoverScale = settings.hoverScale
             }
         }
@@ -523,6 +553,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             resizeIconsInPlace()
         }
         if newSettings.iconSize != old.iconSize || newSettings.iconSpacing != old.iconSpacing {
+            pinnedSeparatorWidth.constant = max(18, settings.buttonSize - 16)
             onLayoutChange?()
         }
     }
@@ -533,7 +564,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         let iconPt = settings.iconSize
         let buttonPt = settings.buttonSize
         let entriesByID = Dictionary(store.entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for case let button as DockItemButton in appsStackView.arrangedSubviews {
+        for button in allItemButtons {
             for constraint in button.constraints where constraint.firstItem === button && constraint.secondItem == nil {
                 if constraint.firstAttribute == .width {
                     constraint.constant = buttonPt
@@ -587,6 +618,33 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         innerRimView.layer?.borderWidth = 0.75
         visualEffectView.addSubview(innerRimView)
 
+        pinnedStackView.orientation = .vertical
+        pinnedStackView.alignment = .centerX
+        pinnedStackView.spacing = settings.iconSpacing
+        pinnedStackView.translatesAutoresizingMaskIntoConstraints = false
+        pinnedStackView.setContentHuggingPriority(.required, for: .vertical)
+        pinnedStackView.setContentCompressionResistancePriority(.required, for: .vertical)
+
+        pinnedContainer.wantsLayer = true
+        pinnedContainer.translatesAutoresizingMaskIntoConstraints = false
+        pinnedContainer.addSubview(pinnedStackView)
+        visualEffectView.addSubview(pinnedContainer)
+        pinnedHeight = pinnedContainer.heightAnchor.constraint(equalToConstant: 0)
+        pinnedHeight.isActive = true
+
+        pinnedSeparatorContainer.wantsLayer = true
+        pinnedSeparatorContainer.translatesAutoresizingMaskIntoConstraints = false
+        pinnedSeparatorContainer.isHidden = true
+        pinnedZoneSeparator.wantsLayer = true
+        pinnedZoneSeparator.layer?.cornerRadius = 0.5
+        pinnedZoneSeparator.translatesAutoresizingMaskIntoConstraints = false
+        pinnedSeparatorContainer.addSubview(pinnedZoneSeparator)
+        visualEffectView.addSubview(pinnedSeparatorContainer)
+        pinnedSeparatorHeight = pinnedSeparatorContainer.heightAnchor.constraint(equalToConstant: 0)
+        pinnedSeparatorHeight.isActive = true
+        pinnedSeparatorWidth = pinnedZoneSeparator.widthAnchor.constraint(equalToConstant: max(18, settings.buttonSize - 16))
+        pinnedSeparatorWidth.isActive = true
+
         appsStackView.orientation = .vertical
         appsStackView.alignment = .centerX
         appsStackView.spacing = settings.iconSpacing
@@ -599,28 +657,24 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         iconScroll.documentView = iconDocument
         iconDocument.addSubview(appsStackView)
 
-        dropSlotIndicator.wantsLayer = true
-        dropSlotIndicator.layer?.cornerRadius = 1.5
-        dropSlotIndicator.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.92).cgColor
-        dropSlotIndicator.isHidden = true
-        iconDocument.addSubview(dropSlotIndicator)
-
         registerForDraggedTypes([dockReorderType, .fileURL, .URL])
 
-        let workspaceCenter = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didLaunchApplicationNotification,
-                     NSWorkspace.didTerminateApplicationNotification] {
-            workspaceCenter.addObserver(self, selector: #selector(runningAppsChanged(_:)), name: name, object: nil)
-        }
-        for name in [NSWorkspace.didMountNotification,
-                     NSWorkspace.didUnmountNotification] {
-            workspaceCenter.addObserver(self, selector: #selector(volumesChanged(_:)), name: name, object: nil)
-        }
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        appFolderWatchers = ["/Applications", home + "/Applications"].compactMap {
-            DirectoryWatcher(path: $0) { [weak self] in
-                InstalledApp.invalidateCache()
-                self?.scheduleAvailabilityCheck()
+        if observeSystemEvents {
+            let workspaceCenter = NSWorkspace.shared.notificationCenter
+            for name in [NSWorkspace.didLaunchApplicationNotification,
+                         NSWorkspace.didTerminateApplicationNotification] {
+                workspaceCenter.addObserver(self, selector: #selector(runningAppsChanged(_:)), name: name, object: nil)
+            }
+            for name in [NSWorkspace.didMountNotification,
+                         NSWorkspace.didUnmountNotification] {
+                workspaceCenter.addObserver(self, selector: #selector(volumesChanged(_:)), name: name, object: nil)
+            }
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            appFolderWatchers = ["/Applications", home + "/Applications"].compactMap {
+                DirectoryWatcher(path: $0) { [weak self] in
+                    InstalledApp.invalidateCache()
+                    self?.scheduleAvailabilityCheck()
+                }
             }
         }
 
@@ -634,6 +688,12 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         scrollMaskContainer.addSubview(iconScroll)
         visualEffectView.addSubview(scrollMaskContainer)
 
+        dropSlotIndicator.wantsLayer = true
+        dropSlotIndicator.layer?.cornerRadius = 1.5
+        dropSlotIndicator.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.92).cgColor
+        dropSlotIndicator.isHidden = true
+        visualEffectView.addSubview(dropSlotIndicator)
+
         iconScroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self,
@@ -643,23 +703,25 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         )
 
         iconHeight = scrollMaskContainer.heightAnchor.constraint(equalToConstant: 0)
+        // Slightly below `.required` (1000) so transient panel-resize frames flex the scroll viewport
+        // instead of ever breaking `moreButton`'s compact 10pt height or the frozen pinned header!
+        iconHeight.priority = NSLayoutConstraint.Priority(999)
         iconHeight.isActive = true
 
         popover.behavior = .transient
         popover.delegate = self
 
-        dividerPill.wantsLayer = true
-        dividerPill.layer?.cornerRadius = 0.75
-        dividerPill.translatesAutoresizingMaskIntoConstraints = false
-        visualEffectView.addSubview(dividerPill)
-
         moreButton.translatesAutoresizingMaskIntoConstraints = false
+        moreButton.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        moreButton.setContentHuggingPriority(.defaultLow, for: .vertical)
         moreButton.toolTip = "更多操作（搜索添加 / 文件夹 / 网址 / 设置）"
         moreButton.target = self
         moreButton.action = #selector(handleMoreClick)
         moreButton.menu = dockMenu(for: nil)
         visualEffectView.addSubview(moreButton)
         refreshAdaptiveColors()
+
+        appsStackTopConstraint = appsStackView.topAnchor.constraint(equalTo: iconDocument.topAnchor, constant: 0)
 
         NSLayoutConstraint.activate([
             shadowContainer.topAnchor.constraint(equalTo: topAnchor, constant: outerShadowPadding),
@@ -682,7 +744,23 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             dragGrip.widthAnchor.constraint(equalToConstant: 32),
             dragGrip.heightAnchor.constraint(equalToConstant: 9),
 
-            scrollMaskContainer.topAnchor.constraint(equalTo: visualEffectView.topAnchor, constant: 15),
+            pinnedContainer.topAnchor.constraint(equalTo: visualEffectView.topAnchor, constant: 15),
+            pinnedContainer.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
+            pinnedContainer.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+
+            pinnedStackView.topAnchor.constraint(equalTo: pinnedContainer.topAnchor),
+            pinnedStackView.leadingAnchor.constraint(equalTo: pinnedContainer.leadingAnchor),
+            pinnedStackView.trailingAnchor.constraint(equalTo: pinnedContainer.trailingAnchor),
+
+            pinnedSeparatorContainer.topAnchor.constraint(equalTo: pinnedContainer.bottomAnchor),
+            pinnedSeparatorContainer.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
+            pinnedSeparatorContainer.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+
+            pinnedZoneSeparator.centerXAnchor.constraint(equalTo: pinnedSeparatorContainer.centerXAnchor),
+            pinnedZoneSeparator.bottomAnchor.constraint(equalTo: pinnedSeparatorContainer.bottomAnchor, constant: -2),
+            pinnedZoneSeparator.heightAnchor.constraint(equalToConstant: 1.0),
+
+            scrollMaskContainer.topAnchor.constraint(equalTo: pinnedSeparatorContainer.bottomAnchor),
             scrollMaskContainer.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
             scrollMaskContainer.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
 
@@ -691,20 +769,16 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             iconScroll.leadingAnchor.constraint(equalTo: scrollMaskContainer.leadingAnchor),
             iconScroll.trailingAnchor.constraint(equalTo: scrollMaskContainer.trailingAnchor),
 
-            appsStackView.topAnchor.constraint(equalTo: iconDocument.topAnchor),
+            appsStackTopConstraint,
             appsStackView.leadingAnchor.constraint(equalTo: iconDocument.leadingAnchor),
             appsStackView.trailingAnchor.constraint(equalTo: iconDocument.trailingAnchor),
 
-            dividerPill.topAnchor.constraint(equalTo: scrollMaskContainer.bottomAnchor, constant: 9),
-            dividerPill.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
-            dividerPill.widthAnchor.constraint(equalToConstant: 20),
-            dividerPill.heightAnchor.constraint(equalToConstant: 1.0),
-
-            moreButton.topAnchor.constraint(equalTo: dividerPill.bottomAnchor, constant: 6),
+            // Symmetrical with top `dragGrip` space (`4 + 9 + 2 = 15pt` top vs `2 + 10 + 4 = 16pt` bottom)
+            moreButton.topAnchor.constraint(equalTo: scrollMaskContainer.bottomAnchor, constant: 2),
             moreButton.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
-            moreButton.widthAnchor.constraint(equalToConstant: 32),
-            moreButton.heightAnchor.constraint(equalToConstant: 24),
-            moreButton.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor, constant: -9)
+            moreButton.widthAnchor.constraint(equalToConstant: 26),
+            moreButton.heightAnchor.constraint(equalToConstant: 10),
+            moreButton.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor, constant: -4)
         ])
     }
 
@@ -735,8 +809,8 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             // Outer subtle dark keyline + inner specular white glass rim (native macOS Dock style)
             visualEffectView.layer?.borderColor = NSColor.black.withAlphaComponent(dark ? 0.46 : 0.13).cgColor
             innerRimView.layer?.borderColor = NSColor.white.withAlphaComponent(dark ? 0.20 : 0.56).cgColor
-            dividerPill.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(dark ? 0.14 : 0.10).cgColor
             dropSlotIndicator.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.92).cgColor
+            pinnedZoneSeparator.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(dark ? 0.14 : 0.10).cgColor
             for dot in runningDots.values {
                 dot.layer?.backgroundColor = dotColor
             }
@@ -775,38 +849,48 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         }
 
         let clipBounds = iconScroll.contentView.bounds
-        let featherZone: CGFloat = min(28.0, viewportH * 0.24)
-        let f = Double(featherZone / viewportH)
+        // Deeper, softer feather zone (~1.15 icon heights on bottom, ~0.85 on top) with 8-stop
+        // perceptual easing so scrolling downward melts bottom icons smoothly before `⋯`.
+        let topZone: CGFloat = min(32.0, viewportH * 0.24)
+        let botZone: CGFloat = min(46.0, viewportH * 0.32)
+        let fTop = Double(topZone / viewportH)
+        let fBot = Double(botZone / viewportH)
 
         func smoothstep(_ x: CGFloat) -> CGFloat {
             let t = min(1.0, max(0.0, x))
             return t * t * (3.0 - 2.0 * t)
         }
 
-        // Continuous progress in [0, 1] proportional to exact scroll distance from each boundary.
-        let topP = smoothstep(clipBounds.minY / featherZone)
-        let botP = smoothstep((docHeight - clipBounds.maxY) / featherZone)
+        let topP = smoothstep(clipBounds.minY / topZone)
+        let botP = smoothstep((docHeight - clipBounds.maxY) / botZone)
 
-        let topEdgeAlpha = 1.0 - topP
-        let topMidAlpha = 1.0 - 0.52 * topP
-        let botMidAlpha = 1.0 - 0.52 * botP
-        let botEdgeAlpha = 1.0 - botP
+        let topA0 = 1.0 - topP
+        let topA1 = 1.0 - 0.72 * topP
+        let topA2 = 1.0 - 0.28 * topP
+
+        let botA2 = 1.0 - 0.24 * botP
+        let botA1 = 1.0 - 0.68 * botP
+        let botA0 = 1.0 - botP
 
         scrollFadeMaskLayer.frame = scrollMaskContainer.bounds
         scrollFadeMaskLayer.colors = [
-            NSColor.black.withAlphaComponent(topEdgeAlpha).cgColor,
-            NSColor.black.withAlphaComponent(topMidAlpha).cgColor,
+            NSColor.black.withAlphaComponent(topA0).cgColor,
+            NSColor.black.withAlphaComponent(topA1).cgColor,
+            NSColor.black.withAlphaComponent(topA2).cgColor,
             NSColor.black.cgColor,
             NSColor.black.cgColor,
-            NSColor.black.withAlphaComponent(botMidAlpha).cgColor,
-            NSColor.black.withAlphaComponent(botEdgeAlpha).cgColor
+            NSColor.black.withAlphaComponent(botA2).cgColor,
+            NSColor.black.withAlphaComponent(botA1).cgColor,
+            NSColor.black.withAlphaComponent(botA0).cgColor
         ]
         scrollFadeMaskLayer.locations = [
             0.0,
-            NSNumber(value: f * 0.42),
-            NSNumber(value: f),
-            NSNumber(value: 1.0 - f),
-            NSNumber(value: 1.0 - f * 0.42),
+            NSNumber(value: fTop * 0.35),
+            NSNumber(value: fTop * 0.72),
+            NSNumber(value: fTop),
+            NSNumber(value: 1.0 - fBot),
+            NSNumber(value: 1.0 - fBot * 0.70),
+            NSNumber(value: 1.0 - fBot * 0.34),
             1.0
         ]
         if scrollMaskContainer.layer?.mask !== scrollFadeMaskLayer {
@@ -816,14 +900,52 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     func panelHeight(maximum: CGFloat) -> CGFloat {
+        pinnedStackView.layoutSubtreeIfNeeded()
         appsStackView.layoutSubtreeIfNeeded()
-        let contentHeight = appsStackView.fittingSize.height
-        let chromeHeight: CGFloat = 28 + 15 + 9 + 1.0 + 6 + 24 + 9
-        iconDocument.frame.size = NSSize(width: settings.dockVisualWidth, height: contentHeight)
-        iconHeight.constant = min(contentHeight, max(0, maximum - chromeHeight))
+
+        let hasPinned = !pinnedStackView.arrangedSubviews.isEmpty
+        let hasUnpinned = !appsStackView.arrangedSubviews.isEmpty
+        let hasBothZones = hasPinned && hasUnpinned
+
+        let baseChromeHeight: CGFloat = 28 + 15 + 16 // outerShadow (28) + top (15) + bottom (2 + 10 + 4 = 16)
+        let sepH: CGFloat = hasBothZones ? (round(settings.iconSpacing * 0.55) + 5) : 0
+        pinnedSeparatorContainer.isHidden = !hasBothZones
+        pinnedSeparatorHeight.constant = sepH
+        pinnedSeparatorWidth.constant = max(18, settings.buttonSize - 16)
+
+        let rawPinnedH = hasPinned ? pinnedStackView.fittingSize.height : 0
+        let minScrollReserve: CGFloat = hasUnpinned ? settings.buttonSize : 0
+        let maxPinnedH = max(0, maximum - baseChromeHeight - sepH - minScrollReserve)
+        let clampedPinnedH = min(rawPinnedH, maxPinnedH)
+        pinnedHeight.constant = clampedPinnedH
+        pinnedContainer.isHidden = !hasPinned
+
+        let topDocPad: CGFloat = hasBothZones ? max(4, round(settings.iconSpacing * 0.55)) : 0
+        appsStackTopConstraint.constant = topDocPad
+
+        let unpinnedContentH = hasUnpinned ? appsStackView.fittingSize.height : 0
+        let availableScrollH = max(0, maximum - baseChromeHeight - clampedPinnedH - sepH)
+        let rawDocH = hasUnpinned ? (topDocPad + unpinnedContentH) : 0
+        let overflows = rawDocH > availableScrollH + 0.5
+        let bottomScrollPad: CGFloat = overflows ? 4 : 0
+        let totalDocHeight = hasUnpinned ? (rawDocH + bottomScrollPad) : 0
+
+        iconDocument.frame.size = NSSize(width: settings.dockVisualWidth, height: totalDocHeight)
+        iconHeight.constant = min(totalDocHeight, availableScrollH)
         layoutSubtreeIfNeeded()
         updateScrollFadeMask()
-        return chromeHeight + iconHeight.constant
+        return baseChromeHeight + clampedPinnedH + sepH + iconHeight.constant
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        // Forwarding wheel/trackpad gestures that start over the frozen pinned header down into
+        // `iconScroll` lets the user scroll the unpinned list seamlessly while pinned icons stay put.
+        let ptInMask = scrollMaskContainer.convert(event.locationInWindow, from: nil)
+        if !scrollMaskContainer.bounds.contains(ptInMask), !appsStackView.arrangedSubviews.isEmpty {
+            iconScroll.scrollWheel(with: event)
+            return
+        }
+        super.scrollWheel(with: event)
     }
 
     func invalidateIconCache() {
@@ -874,6 +996,10 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     func rebuildIcons() {
+        for view in pinnedStackView.arrangedSubviews {
+            pinnedStackView.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
         for view in appsStackView.arrangedSubviews {
             appsStackView.removeArrangedSubview(view)
             view.removeFromSuperview()
@@ -888,6 +1014,9 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         var activeCacheKeys: Set<String> = []
 
         for entry in store.entries {
+            let targetStack = entry.isPinned ? pinnedStackView : appsStackView
+            let dotHost: NSView = entry.isPinned ? pinnedContainer : iconDocument
+
             let button = DockItemButton(frame: .zero)
             button.translatesAutoresizingMaskIntoConstraints = false
             button.identifier = NSUserInterfaceItemIdentifier(entry.id)
@@ -904,7 +1033,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                 button.toolTip = entry.toolTipText(resolvedURL: nil)
                 button.setAccessibilityLabel(entry.displayName(resolvedURL: nil))
                 button.isDividerItem = true
-                appsStackView.addArrangedSubview(button)
+                targetStack.addArrangedSubview(button)
                 NSLayoutConstraint.activate([
                     button.widthAnchor.constraint(equalToConstant: buttonPt),
                     button.heightAnchor.constraint(equalToConstant: 12)
@@ -936,13 +1065,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                 button.restingAlpha = available ? 1.0 : 0.4
                 button.target = self
                 button.action = #selector(activateItem(_:))
-                appsStackView.addArrangedSubview(button)
+                targetStack.addArrangedSubview(button)
                 NSLayoutConstraint.activate([
                     button.widthAnchor.constraint(equalToConstant: buttonPt),
                     button.heightAnchor.constraint(equalToConstant: buttonPt)
                 ])
                 if entry.kind == .app {
-                    addRunningDot(for: button, entryID: entry.id)
+                    addRunningDot(for: button, entryID: entry.id, in: dotHost)
                 }
             }
         }
@@ -954,14 +1083,14 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         onLayoutChange?()
     }
 
-    private func addRunningDot(for button: DockItemButton, entryID: String) {
+    private func addRunningDot(for button: DockItemButton, entryID: String, in hostView: NSView) {
         let dot = PassthroughView()
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 1.75
         dot.layer?.backgroundColor = currentRunningDotCGColor
         dot.translatesAutoresizingMaskIntoConstraints = false
         dot.isHidden = true
-        iconDocument.addSubview(dot)
+        hostView.addSubview(dot)
         let horizontalConstraint: NSLayoutConstraint
         if settings.edge == .right {
             horizontalConstraint = dot.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 3.5)
@@ -1023,8 +1152,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     private func setReorderDrag(for button: DockItemButton, active: Bool) {
         if active {
-            guard let index = appsStackView.arrangedSubviews.firstIndex(of: button) else { return }
-            reorderDrag = ReorderDrag(button: button, restoreIndex: index)
+            if let pinnedIdx = pinnedStackView.arrangedSubviews.firstIndex(of: button) {
+                reorderDrag = ReorderDrag(button: button, isPinnedZone: true, restoreIndex: pinnedIdx)
+            } else if let unpinnedIdx = appsStackView.arrangedSubviews.firstIndex(of: button) {
+                reorderDrag = ReorderDrag(button: button, isPinnedZone: false, restoreIndex: unpinnedIdx)
+            } else {
+                return
+            }
             button.alphaValue = 0
             dot(for: button)?.alphaValue = 0
         } else {
@@ -1094,6 +1228,15 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     private func itemButton(at windowPoint: NSPoint) -> DockItemButton? {
+        if !pinnedContainer.isHidden,
+           pinnedContainer.bounds.contains(pinnedContainer.convert(windowPoint, from: nil)) {
+            let pPoint = pinnedContainer.convert(windowPoint, from: nil)
+            if let hit = pinnedStackView.arrangedSubviews.lazy.compactMap({ $0 as? DockItemButton }).first(where: {
+                !$0.isDividerItem && self.pinnedContainer.convert($0.bounds, from: $0).insetBy(dx: -10, dy: -6).contains(pPoint)
+            }) {
+                return hit
+            }
+        }
         let clip = iconScroll.contentView
         guard clip.bounds.contains(clip.convert(windowPoint, from: nil)) else { return nil }
         let point = iconDocument.convert(windowPoint, from: nil)
@@ -1220,43 +1363,78 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     // MARK: Drop Slot Indicator & System Dock Drop Support
 
-    private func insertionSlot(forWindowPoint windowPoint: NSPoint) -> (index: Int, docY: CGFloat) {
-        let rows = appsStackView.arrangedSubviews
-        let docPoint = iconDocument.convert(windowPoint, from: nil)
-        guard !rows.isEmpty else { return (0, 4) }
+    private func insertionSlot(forWindowPoint windowPoint: NSPoint, isPinnedItem: Bool = false) -> (index: Int, barY: CGFloat) {
+        if isPinnedItem {
+            let rows = pinnedStackView.arrangedSubviews
+            guard !rows.isEmpty else {
+                let barY = visualEffectView.convert(NSPoint(x: 0, y: 2), from: pinnedContainer).y
+                return (0, barY)
+            }
+            let pt = pinnedContainer.convert(windowPoint, from: nil)
+            let localIdx = rows.firstIndex {
+                pinnedContainer.convert($0.bounds, from: $0).midY > pt.y
+            } ?? rows.count
+            let localY: CGFloat
+            if localIdx == 0 {
+                let first = pinnedContainer.convert(rows[0].bounds, from: rows[0])
+                localY = first.minY - max(2, settings.iconSpacing / 2)
+            } else if localIdx == rows.count {
+                let last = pinnedContainer.convert(rows[rows.count - 1].bounds, from: rows[rows.count - 1])
+                localY = last.maxY + max(2, settings.iconSpacing / 2)
+            } else {
+                let prev = pinnedContainer.convert(rows[localIdx - 1].bounds, from: rows[localIdx - 1])
+                let next = pinnedContainer.convert(rows[localIdx].bounds, from: rows[localIdx])
+                localY = (prev.maxY + next.minY) / 2
+            }
+            let barY = visualEffectView.convert(NSPoint(x: 0, y: localY), from: pinnedContainer).y
+            let clamped = min(max(14, barY), max(14, visualEffectView.bounds.height - 14))
+            return (localIdx, clamped)
+        }
 
-        let idx = rows.firstIndex {
+        let pCount = store.pinnedCount
+        let rows = appsStackView.arrangedSubviews
+        guard !rows.isEmpty else {
+            let fallbackY = pCount > 0
+                ? max(18, scrollMaskContainer.frame.midY)
+                : visualEffectView.bounds.midY
+            return (pCount, fallbackY)
+        }
+
+        let docPoint = iconDocument.convert(windowPoint, from: nil)
+        let localIdx = rows.firstIndex {
             iconDocument.convert($0.bounds, from: $0).midY > docPoint.y
         } ?? rows.count
 
-        let rawY: CGFloat
-        if idx == 0 {
+        let docY: CGFloat
+        if localIdx == 0 {
             let first = iconDocument.convert(rows[0].bounds, from: rows[0])
-            rawY = first.minY - settings.iconSpacing / 2
-        } else if idx == rows.count {
+            docY = first.minY - max(3, settings.iconSpacing / 2)
+        } else if localIdx == rows.count {
             let last = iconDocument.convert(rows[rows.count - 1].bounds, from: rows[rows.count - 1])
-            rawY = last.maxY + settings.iconSpacing / 2
+            docY = last.maxY + max(3, settings.iconSpacing / 2)
         } else {
-            let prev = iconDocument.convert(rows[idx - 1].bounds, from: rows[idx - 1])
-            let next = iconDocument.convert(rows[idx].bounds, from: rows[idx])
-            rawY = (prev.maxY + next.minY) / 2
+            let prev = iconDocument.convert(rows[localIdx - 1].bounds, from: rows[localIdx - 1])
+            let next = iconDocument.convert(rows[localIdx].bounds, from: rows[localIdx])
+            docY = (prev.maxY + next.minY) / 2
         }
-        let maxDocY = max(2, iconDocument.bounds.height - 2)
-        return (idx, min(max(2, rawY), maxDocY))
+        let rawBarY = visualEffectView.convert(NSPoint(x: 0, y: docY), from: iconDocument).y
+        let minBarY = scrollMaskContainer.frame.minY + 1
+        let maxBarY = max(minBarY, scrollMaskContainer.frame.maxY - 1)
+        return (pCount + localIdx, min(max(minBarY, rawBarY), maxBarY))
     }
 
-    private func showDropSlotIndicator(atWindowPoint windowPoint: NSPoint) {
-        let slot = insertionSlot(forWindowPoint: windowPoint)
+    private func showDropSlotIndicator(atWindowPoint windowPoint: NSPoint, isPinnedItem: Bool = false) {
+        let slot = insertionSlot(forWindowPoint: windowPoint, isPinnedItem: isPinnedItem)
         let barW = max(24, settings.buttonSize - 6)
         dropSlotIndicator.frame = NSRect(
             x: (settings.dockVisualWidth - barW) / 2,
-            y: round(slot.docY - 1.5),
+            y: round(slot.barY - 1.5),
             width: barW,
             height: 3
         )
         dropSlotIndicator.isHidden = false
         visualEffectView.layer?.borderWidth = 1.2
-        visualEffectView.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.65).cgColor
+        visualEffectView.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.92).cgColor
     }
 
     private func hideDropSlotIndicator() {
@@ -1284,13 +1462,12 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     func acceptSystemDockDrop(_ entry: DockEntry, atScreenPoint screenPoint: NSPoint) {
         let winPoint = window?.convertPoint(fromScreen: screenPoint) ?? .zero
-        let targetIndex = insertionSlot(forWindowPoint: winPoint).index
+        let alreadyPinned = store.entries.first(where: { $0.id == entry.id })?.isPinned == true
+        let targetIndex = insertionSlot(forWindowPoint: winPoint, isPinnedItem: alreadyPinned).index
         clearSystemDockDropPreview()
         store.insertOrMove(entry, at: targetIndex)
         rebuildIcons()
-        if let placed = appsStackView.arrangedSubviews.lazy
-            .compactMap({ $0 as? DockItemButton })
-            .first(where: { $0.identifier?.rawValue == entry.id }) {
+        if let placed = allItemButtons.first(where: { $0.identifier?.rawValue == entry.id }) {
             placed.pulseArrival()
         }
     }
@@ -1319,17 +1496,29 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     private func reorderDraggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard let drag = reorderDrag, let id = drag.button.identifier?.rawValue,
               sender.draggingPasteboard.string(forType: dockReorderType) == id,
-              (sender.draggingSource as? DockItemButton) === drag.button,
-              iconScroll.contentView.bounds.contains(
+              (sender.draggingSource as? DockItemButton) === drag.button else {
+            resetDropPreview()
+            return []
+        }
+
+        let inActiveZone: Bool
+        if drag.isPinnedZone {
+            inActiveZone = pinnedContainer.bounds.insetBy(dx: -8, dy: -8).contains(
+                pinnedContainer.convert(sender.draggingLocation, from: nil)
+            )
+        } else {
+            inActiveZone = iconScroll.contentView.bounds.insetBy(dx: -8, dy: -6).contains(
                 iconScroll.contentView.convert(sender.draggingLocation, from: nil)
-              ) else {
+            )
+        }
+        guard inActiveZone else {
             resetDropPreview()
             return []
         }
 
         dragLocation = sender.draggingLocation
         updateDropPreview(at: sender.draggingLocation)
-        if dragScrollTimer == nil {
+        if !drag.isPinnedZone, dragScrollTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
                 self?.scrollDuringDrag()
             }
@@ -1351,26 +1540,31 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         if reorderDrag == nil { return performExternalDrop(sender) }
         guard draggingUpdated(sender) == .move, let drag = reorderDrag,
-              let id = drag.button.identifier?.rawValue,
-              let destination = appsStackView.arrangedSubviews.firstIndex(of: drag.button) else { return false }
-        store.move(id, to: destination)
-        reorderDrag?.restoreIndex = destination
+              let id = drag.button.identifier?.rawValue else { return false }
+        let stack = drag.isPinnedZone ? pinnedStackView : appsStackView
+        guard let localDest = stack.arrangedSubviews.firstIndex(of: drag.button) else { return false }
+        let storeDestination = drag.isPinnedZone ? localDest : (store.pinnedCount + localDest)
+        store.move(id, to: storeDestination)
+        reorderDrag?.restoreIndex = localDest
         resetDropPreview()
         return true
     }
 
     private func updateDropPreview(at windowPoint: NSPoint) {
-        guard let button = reorderDrag?.button else { return }
-        let y = iconDocument.convert(windowPoint, from: nil).y
-        let neighbors = appsStackView.arrangedSubviews.filter { $0 !== button }
+        guard let drag = reorderDrag else { return }
+        let button = drag.button
+        let stack = drag.isPinnedZone ? pinnedStackView : appsStackView
+        let coordView: NSView = drag.isPinnedZone ? pinnedContainer : iconDocument
+        let y = coordView.convert(windowPoint, from: nil).y
+        let neighbors = stack.arrangedSubviews.filter { $0 !== button }
         let destination = neighbors.firstIndex {
-            iconDocument.convert($0.bounds, from: $0).midY > y
+            coordView.convert($0.bounds, from: $0).midY > y
         } ?? neighbors.count
-        movePreview(button, to: destination)
+        movePreview(button, in: stack, to: destination)
     }
 
-    private func movePreview(_ button: DockItemButton, to destination: Int) {
-        let rows = appsStackView.arrangedSubviews
+    private func movePreview(_ button: DockItemButton, in stack: NSStackView, to destination: Int) {
+        let rows = stack.arrangedSubviews
         guard let source = rows.firstIndex(of: button), source != destination else { return }
         let affected = rows[min(source, destination)...max(source, destination)]
         let previousPositions: [(CALayer, CGFloat)] = affected.flatMap { view -> [(CALayer, CGFloat)] in
@@ -1379,8 +1573,8 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             return layers.map { ($0, $0.presentation()?.position.y ?? $0.position.y) }
         }
 
-        appsStackView.removeArrangedSubview(button)
-        appsStackView.insertArrangedSubview(button, at: destination)
+        stack.removeArrangedSubview(button)
+        stack.insertArrangedSubview(button, at: destination)
         layoutSubtreeIfNeeded()
 
         for (layer, previousY) in previousPositions {
@@ -1420,7 +1614,8 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         dragScrollTimer = nil
         dragLocation = nil
         if let drag = reorderDrag {
-            movePreview(drag.button, to: drag.restoreIndex)
+            let stack = drag.isPinnedZone ? pinnedStackView : appsStackView
+            movePreview(drag.button, in: stack, to: drag.restoreIndex)
         }
     }
 
@@ -1558,6 +1753,22 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             browse.target = self
             browse.representedObject = entry.id
 
+            let modeItem = NSMenuItem(title: "显示模式", action: nil, keyEquivalent: "")
+            let modeSubmenu = NSMenu(title: "显示模式")
+            let currentMode = entry.effectiveFolderDisplayMode
+            for mode in FolderDisplayMode.allCases {
+                let item = modeSubmenu.addItem(
+                    withTitle: mode.title,
+                    action: #selector(selectFolderDisplayModeFromMenu(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = ["id": entry.id, "mode": mode.rawValue]
+                item.state = (mode == currentMode) ? .on : .off
+            }
+            modeItem.submenu = modeSubmenu
+            menu.addItem(modeItem)
+
             if let folderURL = entry.folderURL {
                 let openFinder = menu.addItem(withTitle: "在 Finder 中打开", action: #selector(openURLItem(_:)), keyEquivalent: "")
                 openFinder.target = self
@@ -1597,6 +1808,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     private func addInsertDividerAndRemoveItems(into menu: NSMenu, for entry: DockEntry) {
+        if entry.kind != .divider {
+            let pinTitle = entry.isPinned ? "取消置顶" : "置顶"
+            let pinItem = menu.addItem(withTitle: pinTitle, action: #selector(togglePinEntryFromMenu(_:)), keyEquivalent: "")
+            pinItem.target = self
+            pinItem.representedObject = entry.id
+        }
+
         let insertDiv = menu.addItem(withTitle: "在下方插入分隔线", action: #selector(insertDividerBelow(_:)), keyEquivalent: "")
         insertDiv.target = self
         insertDiv.representedObject = entry.id
@@ -1626,7 +1844,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     @objc private func openEntryFromMenu(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String,
-              let button = appsStackView.arrangedSubviews.lazy.compactMap({ $0 as? DockItemButton }).first(where: { $0.identifier?.rawValue == id }) else {
+              let button = allItemButtons.first(where: { $0.identifier?.rawValue == id }) else {
             return
         }
         DispatchQueue.main.async { [weak self] in
@@ -1634,9 +1852,33 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func selectFolderDisplayModeFromMenu(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? [String: String],
+              let id = payload["id"],
+              let rawMode = payload["mode"],
+              let mode = FolderDisplayMode(rawValue: rawMode) else {
+            return
+        }
+        store.updateFolderDisplayMode(for: id, mode: mode)
+        if activeFolderPopoverID == id,
+           let browser = popover.contentViewController as? FolderPopoverController {
+            browser.applyDisplayMode(mode)
+        }
+    }
+
     @objc private func appendDividerFromMenu() {
         store.append(.divider())
         rebuildIcons()
+    }
+
+    @objc private func togglePinEntryFromMenu(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        let nowPinned = store.togglePinned(id)
+        rebuildIcons()
+        if nowPinned,
+           let placed = allItemButtons.first(where: { $0.identifier?.rawValue == id }) {
+            placed.pulseArrival()
+        }
     }
 
     @objc private func insertDividerBelow(_ sender: NSMenuItem) {
@@ -1816,10 +2058,18 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                 popover.performClose(nil)
             }
             activeFolderPopoverID = entry.id
-            let browser = FolderPopoverController(folderURL: folderURL) { [weak self] in
-                self?.popover.performClose(nil)
-                self?.onItemActivated?()
-            }
+            let entryID = entry.id
+            let browser = FolderPopoverController(
+                folderURL: folderURL,
+                displayMode: entry.effectiveFolderDisplayMode,
+                onModeChanged: { [weak self] newMode in
+                    self?.store.updateFolderDisplayMode(for: entryID, mode: newMode)
+                },
+                onDismiss: { [weak self] in
+                    self?.popover.performClose(nil)
+                    self?.onItemActivated?()
+                }
+            )
             popover.contentViewController = browser
             appActiveBeforePopover = activateForInput()
             popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: inwardPopoverEdge)
@@ -1857,7 +2107,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     private func activateForInput() -> NSRunningApplication? {
         let previous = AppFocus.frontmostOtherApp()
-        AppFocus.activateSelf()
+        AppFocus.activateForAuxiliaryUI()
         return previous
     }
 

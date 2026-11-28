@@ -14,14 +14,20 @@ final class SystemDockDragMonitor {
         case needsPermission(start: NSPoint)
     }
 
+    private static let syntheticEventTag: Int64 = 0x5253_444B // 'RSDK'
+
     private var mouseDownMonitor: Any?
     private var globalDragMonitor: Any?
     private var localDragMonitor: Any?
+    private var eventTap: CFMachPort?
+    private var eventTapSource: CFRunLoopSource?
     private var session: Session?
     private var didCrossThreshold = false
 
-    /// Returns `true` if `screenPoint` is inside RightSideDock's own panel (so we ignore it).
+    /// Returns `true` if `screenPoint` is inside RightSideDock's own panel (so we ignore it on mouseDown).
     var isPointInsideOwnPanel: ((NSPoint) -> Bool)?
+    /// Returns `true` if `screenPoint` is a valid drop target on RightSideDock (used to cancel main Dock removal).
+    var shouldAcceptDropAtPoint: ((NSPoint) -> Bool)?
     /// Fired during an active drag (`entry` is `nil` when Accessibility permission is not yet granted).
     var onDragMoved: ((NSPoint, DockEntry?) -> Void)?
     /// Fired when the mouse button is released at `screenPoint`.
@@ -150,6 +156,91 @@ final class SystemDockDragMonitor {
             self?.handleDragOrUp(type: event.type)
             return event
         }
+        if case .resolved = newSession, Self.isAccessibilityTrusted {
+            installTemporaryMouseUpTap()
+        }
+    }
+
+    /// Installs a short-lived active event tap for the duration of this single Dock drag so that
+    /// releasing over RightSideDock sends `Escape` to `Dock.app` *before* `leftMouseUp` lands —
+    /// keeping the original icon intact in the native main Dock instead of removing it.
+    private func installTemporaryMouseUpTap() {
+        guard eventTap == nil else { return }
+        let mask = CGEventMask(1 << CGEventType.leftMouseUp.rawValue)
+        let selfPtr = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
+        guard let tap = CGEvent.tapCreate(
+            tap: .cghidEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: { _, type, event, userInfo -> Unmanaged<CGEvent>? in
+                guard let userInfo else { return Unmanaged.passUnretained(event) }
+                let monitor = Unmanaged<SystemDockDragMonitor>.fromOpaque(userInfo).takeUnretainedValue()
+                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                    if let tap = monitor.eventTap { CGEvent.tapEnable(tap: tap, enable: true) }
+                    return Unmanaged.passUnretained(event)
+                }
+                if type == .leftMouseUp {
+                    if event.getIntegerValueField(.eventSourceUserData) == SystemDockDragMonitor.syntheticEventTag {
+                        return Unmanaged.passUnretained(event)
+                    }
+                    if monitor.interceptDropMouseUp(cgLocation: event.location) {
+                        return nil // Suppress raw mouseUp until Escape cancels Dock.app's delete!
+                    }
+                }
+                return Unmanaged.passUnretained(event)
+            },
+            userInfo: selfPtr
+        ) else { return }
+
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        eventTap = tap
+        eventTapSource = source
+    }
+
+    private func interceptDropMouseUp(cgLocation: CGPoint) -> Bool {
+        guard let currentSession = session, didCrossThreshold else { return false }
+        let point = NSEvent.mouseLocation
+        guard shouldAcceptDropAtPoint?(point) == true else { return false }
+
+        endTrackingSession()
+        // 1. Send Escape while Dock.app still sees the mouse button held down -> cancels main Dock removal.
+        Self.postEscapeKey()
+        // 2. Complete the drop on RightSideDock immediately.
+        DispatchQueue.main.async { [weak self] in
+            self?.onDragEnded?(point, currentSession, true)
+        }
+        // 3. Deliver clean leftMouseUp 35ms later so system button state resets cleanly.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) {
+            Self.postSyntheticLeftMouseUp(at: cgLocation)
+        }
+        return true
+    }
+
+    private static func postEscapeKey() {
+        guard let src = CGEventSource(stateID: .hidSystemState),
+              let down = CGEvent(keyboardEventSource: src, virtualKey: 53, keyDown: true),
+              let up = CGEvent(keyboardEventSource: src, virtualKey: 53, keyDown: false) else {
+            return
+        }
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+    }
+
+    private static func postSyntheticLeftMouseUp(at cgPoint: CGPoint) {
+        guard let src = CGEventSource(stateID: .hidSystemState),
+              let up = CGEvent(
+                mouseEventSource: src,
+                mouseType: .leftMouseUp,
+                mouseCursorPosition: cgPoint,
+                mouseButton: .left
+              ) else {
+            return
+        }
+        up.setIntegerValueField(.eventSourceUserData, value: syntheticEventTag)
+        up.post(tap: .cghidEventTap)
     }
 
     private func handleDragOrUp(type: NSEvent.EventType) {
@@ -183,6 +274,15 @@ final class SystemDockDragMonitor {
     private func endTrackingSession() {
         session = nil
         didCrossThreshold = false
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            eventTap = nil
+        }
+        if let src = eventTapSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
+            eventTapSource = nil
+        }
         if let globalDragMonitor {
             NSEvent.removeMonitor(globalDragMonitor)
             self.globalDragMonitor = nil
