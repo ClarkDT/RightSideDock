@@ -8,12 +8,146 @@ enum AppPickerAction {
     case openSettings
 }
 
+/// Roomy, borderless hover-tile button for the AppPicker footer (avoids the cramped `.inline` capsule).
+final class PickerActionTileButton: NSButton {
+    private var trackingArea: NSTrackingArea?
+    private let symbolView = NSImageView()
+    private let captionLabel = NSTextField(labelWithString: "")
+    private var isHovered = false { didSet { updateBackground() } }
+
+    init(title: String, symbol: String, target: AnyObject?, action: Selector) {
+        super.init(frame: .zero)
+        self.target = target
+        self.action = action
+        wantsLayer = true
+        isBordered = false
+        self.title = ""
+        layer?.cornerRadius = 8
+        layer?.backgroundColor = NSColor.clear.cgColor
+        setAccessibilityLabel(title)
+
+        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+            symbolView.image = img.withSymbolConfiguration(.init(pointSize: 13.5, weight: .medium))
+            symbolView.contentTintColor = .labelColor
+        }
+        symbolView.translatesAutoresizingMaskIntoConstraints = false
+
+        captionLabel.stringValue = title
+        captionLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        captionLabel.textColor = .secondaryLabelColor
+        captionLabel.alignment = .center
+        captionLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NSStackView(views: [symbolView, captionLabel])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 3
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 44),
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    // Ensure clicks anywhere inside the tile trigger the button rather than hitting subviews.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(convert(point, from: superview)) ? self : nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+    }
+
+    private func updateBackground() {
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.12
+            layer?.backgroundColor = isHovered
+                ? NSColor.labelColor.withAlphaComponent(0.09).cgColor
+                : NSColor.clear.cgColor
+        }
+        captionLabel.textColor = isHovered ? .labelColor : .secondaryLabelColor
+    }
+}
+
+/// Custom cell for AppPicker rows showing a crisp 26pt icon, localized app name, and optional English alias.
+private final class AppPickerRowCell: NSTableCellView {
+    let iconBox = NSImageView()
+    let titleLabel = NSTextField(labelWithString: "")
+    let subtitleLabel = NSTextField(labelWithString: "")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        iconBox.imageScaling = .scaleProportionallyDown
+        iconBox.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = .systemFont(ofSize: 13, weight: .regular)
+        titleLabel.textColor = .labelColor
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        subtitleLabel.font = .systemFont(ofSize: 11, weight: .regular)
+        subtitleLabel.textColor = .tertiaryLabelColor
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+        subtitleLabel.alignment = .right
+        subtitleLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(iconBox)
+        addSubview(titleLabel)
+        addSubview(subtitleLabel)
+        imageView = iconBox
+        textField = titleLabel
+
+        NSLayoutConstraint.activate([
+            iconBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            iconBox.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconBox.widthAnchor.constraint(equalToConstant: 26),
+            iconBox.heightAnchor.constraint(equalToConstant: 26),
+
+            titleLabel.leadingAnchor.constraint(equalTo: iconBox.trailingAnchor, constant: 10),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: subtitleLabel.leadingAnchor, constant: -8),
+
+            subtitleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            subtitleLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
 final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let search = NSSearchField()
     private let table = NSTableView()
     private let status = NSTextField(labelWithString: "正在查找应用…")
-    private let excluded: Set<String>
+    private var excluded: Set<String>
     private let onAction: (AppPickerAction) -> Void
+    private var allScanned: [InstalledApp]?
     private var installed: [InstalledApp]?
     private var results: [InstalledApp] = []
     private var displayedQuery = ""
@@ -24,20 +158,27 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
         excluded = excluding
         self.onAction = onAction
         super.init(nibName: nil, bundle: nil)
-        preferredContentSize = NSSize(width: 304, height: 368)
+        preferredContentSize = NSSize(width: 332, height: 408)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
         view = NSView(frame: NSRect(origin: .zero, size: preferredContentSize))
-        search.placeholderString = "搜索应用名称或 Bundle ID"
+
+        search.placeholderString = "搜索应用（点击或直接拖到侧边栏）"
+        search.font = .systemFont(ofSize: 13)
+        search.controlSize = .large
         search.delegate = self
 
         table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("App")))
         table.headerView = nil
         table.backgroundColor = .clear
-        table.rowHeight = 30
+        table.style = .inset
+        table.rowHeight = 36
+        table.intercellSpacing = NSSize(width: 0, height: 2)
+        table.setDraggingSourceOperationMask(.copy, forLocal: true)
+        table.setDraggingSourceOperationMask(.copy, forLocal: false)
         table.dataSource = self
         table.delegate = self
         table.target = self
@@ -46,24 +187,27 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
         let scroll = NSScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
         scroll.documentView = table
 
+        status.font = .systemFont(ofSize: 12)
         status.textColor = .secondaryLabelColor
 
         let separator = NSBox()
         separator.boxType = .separator
 
-        let folderBtn = makeFooterButton(title: "文件夹…", symbol: "folder.badge.plus", action: #selector(addFolderClicked))
-        let urlBtn = makeFooterButton(title: "网址…", symbol: "globe", action: #selector(addURLClicked))
-        let dividerBtn = makeFooterButton(title: "分隔线", symbol: "minus", action: #selector(addDividerClicked))
-        let settingsBtn = makeFooterButton(title: "", symbol: "gearshape", action: #selector(settingsClicked))
+        let folderBtn = PickerActionTileButton(title: "文件夹", symbol: "folder.badge.plus", target: self, action: #selector(addFolderClicked))
+        folderBtn.toolTip = "固定常用文件夹到副 Dock"
+        let urlBtn = PickerActionTileButton(title: "网址", symbol: "globe", target: self, action: #selector(addURLClicked))
+        urlBtn.toolTip = "添加常用网址快捷方式"
+        let dividerBtn = PickerActionTileButton(title: "分隔线", symbol: "minus", target: self, action: #selector(addDividerClicked))
+        dividerBtn.toolTip = "添加一条分组分隔线"
+        let settingsBtn = PickerActionTileButton(title: "设置", symbol: "gearshape", target: self, action: #selector(settingsClicked))
         settingsBtn.toolTip = "打开 RightSideDock 设置"
 
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        let footer = NSStackView(views: [folderBtn, urlBtn, dividerBtn, spacer, settingsBtn])
+        let footer = NSStackView(views: [folderBtn, urlBtn, dividerBtn, settingsBtn])
         footer.orientation = .horizontal
+        footer.distribution = .fillEqually
         footer.alignment = .centerY
         footer.spacing = 6
 
@@ -78,35 +222,21 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
             search.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
 
             scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 8),
-            scroll.leadingAnchor.constraint(equalTo: search.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: search.trailingAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
             scroll.bottomAnchor.constraint(equalTo: separator.topAnchor, constant: -6),
 
             status.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             status.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
 
-            separator.leadingAnchor.constraint(equalTo: search.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: search.trailingAnchor),
-            separator.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -7),
+            separator.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            separator.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            separator.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -8),
 
-            footer.leadingAnchor.constraint(equalTo: search.leadingAnchor),
-            footer.trailingAnchor.constraint(equalTo: search.trailingAnchor),
-            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -9)
+            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
+            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -10)
         ])
-    }
-
-    private func makeFooterButton(title: String, symbol: String, action: Selector) -> NSButton {
-        let btn = NSButton()
-        btn.bezelStyle = .inline
-        btn.title = title
-        btn.font = .systemFont(ofSize: 11)
-        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
-            btn.image = img.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
-            btn.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
-        }
-        btn.target = self
-        btn.action = action
-        return btn
     }
 
     func focusSearch() {
@@ -117,6 +247,7 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
 
     func scan() {
         if let cached = InstalledApp.cached {
+            allScanned = cached
             installed = cached.filter { !excluded.contains($0.entry.id) }
             updateResults()
         }
@@ -124,6 +255,7 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
             let apps = InstalledApp.scan()
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                self.allScanned = apps
                 let filtered = apps.filter { !self.excluded.contains($0.entry.id) }
                 let changed = self.installed?.map(\.entry.id) != filtered.map(\.entry.id)
                     || self.installed?.map(\.name) != filtered.map(\.name)
@@ -132,6 +264,16 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
                     self.updateResults()
                 }
             }
+        }
+    }
+
+    /// Updates the excluded set in place when the user drags an app from this list onto the Dock,
+    /// allowing continuous multi-item drag-and-drop without closing the popover.
+    func updateExcluded(_ updatedExcluded: Set<String>) {
+        excluded = updatedExcluded
+        if let allScanned {
+            installed = allScanned.filter { !excluded.contains($0.entry.id) }
+            updateResults()
         }
     }
 
@@ -144,11 +286,16 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
         if query.isEmpty {
             results = apps
         } else {
-            let nameMatches = apps.filter { $0.name.localizedStandardContains(query) }
-            let matchingIDs = Set(nameMatches.map(\.entry.id))
-            results = nameMatches + apps.filter {
-                !matchingIDs.contains($0.entry.id) && $0.entry.bundleID.localizedStandardContains(query)
-            }
+            results = apps
+                .compactMap { app -> (Int, InstalledApp)? in
+                    guard let rank = app.matchRank(for: query) else { return nil }
+                    return (rank, app)
+                }
+                .sorted { lhs, rhs in
+                    if lhs.0 != rhs.0 { return lhs.0 < rhs.0 }
+                    return lhs.1.name.localizedStandardCompare(rhs.1.name) == .orderedAscending
+                }
+                .map(\.1)
         }
         table.reloadData()
         if !results.isEmpty {
@@ -161,47 +308,36 @@ final class AppPicker: NSViewController, NSSearchFieldDelegate, NSTableViewDataS
 
     func numberOfRows(in tableView: NSTableView) -> Int { results.count }
 
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+        guard results.indices.contains(row), let path = results[row].entry.path else { return nil }
+        return URL(fileURLWithPath: path) as NSURL
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let app = results[row]
-        let cell: NSTableCellView
-        if let reused = tableView.makeView(withIdentifier: Self.cellIdentifier, owner: nil) as? NSTableCellView {
+        let cell: AppPickerRowCell
+        if let reused = tableView.makeView(withIdentifier: Self.cellIdentifier, owner: nil) as? AppPickerRowCell {
             cell = reused
         } else {
-            let created = NSTableCellView()
+            let created = AppPickerRowCell()
             created.identifier = Self.cellIdentifier
-            let icon = NSImageView()
-            icon.imageScaling = .scaleProportionallyDown
-            icon.translatesAutoresizingMaskIntoConstraints = false
-            let label = NSTextField(labelWithString: "")
-            label.lineBreakMode = .byTruncatingTail
-            label.translatesAutoresizingMaskIntoConstraints = false
-            created.addSubview(icon)
-            created.addSubview(label)
-            created.imageView = icon
-            created.textField = label
-            NSLayoutConstraint.activate([
-                icon.leadingAnchor.constraint(equalTo: created.leadingAnchor, constant: 5),
-                icon.centerYAnchor.constraint(equalTo: created.centerYAnchor),
-                icon.widthAnchor.constraint(equalToConstant: 22),
-                icon.heightAnchor.constraint(equalToConstant: 22),
-                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-                label.trailingAnchor.constraint(equalTo: created.trailingAnchor, constant: -5),
-                label.centerYAnchor.constraint(equalTo: created.centerYAnchor)
-            ])
             cell = created
         }
-        cell.textField?.stringValue = app.name
-        cell.textField?.toolTip = app.entry.bundleID
+        cell.titleLabel.stringValue = app.name
+        cell.subtitleLabel.stringValue = app.secondaryName ?? ""
+        cell.subtitleLabel.isHidden = (app.secondaryName == nil)
+        cell.toolTip = app.entry.bundleID
+
         if let path = app.entry.path {
             if let cached = iconCache[path] {
-                cell.imageView?.image = cached
+                cell.iconBox.image = cached
             } else {
                 let img = NSWorkspace.shared.icon(forFile: path)
                 iconCache[path] = img
-                cell.imageView?.image = img
+                cell.iconBox.image = img
             }
         } else {
-            cell.imageView?.image = nil
+            cell.iconBox.image = nil
         }
         return cell
     }

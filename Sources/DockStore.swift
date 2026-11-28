@@ -115,7 +115,12 @@ final class DockStore {
 
 struct InstalledApp {
     let entry: DockEntry
+    /// System-localized display name (e.g. "终端" on zh_CN macOS, "Terminal" on en macOS).
     let name: String
+    /// Secondary English/bundle name when different from `name` (e.g. "Terminal"), shown subtly in search.
+    let secondaryName: String?
+    /// Additional searchable aliases (English name, filename, pinyin full & initials).
+    let aliases: [String]
 
     private static let cacheLock = NSLock()
     private static var cachedApps: [InstalledApp]?
@@ -132,26 +137,152 @@ struct InstalledApp {
         cacheLock.unlock()
     }
 
+    /// Computes a relevance rank (`0` = best match, `nil` = no match) across Chinese display name,
+    /// English/bundle aliases, Pinyin / initials, and Bundle ID.
+    func matchRank(for query: String) -> Int? {
+        guard !query.isEmpty else { return 0 }
+        let lowered = query.lowercased()
+        if name.localizedStandardContains(query) {
+            return name.lowercased().hasPrefix(lowered) ? 0 : 1
+        }
+        if let secondaryName, secondaryName.localizedStandardContains(query) {
+            return secondaryName.lowercased().hasPrefix(lowered) ? 2 : 3
+        }
+        if aliases.contains(where: { $0.localizedStandardContains(query) }) {
+            return 4
+        }
+        if entry.bundleID.localizedStandardContains(query) {
+            return 5
+        }
+        return nil
+    }
+
+    static func pinyinAliases(for text: String) -> [String] {
+        // Only transliterate strings containing non-ASCII characters (e.g. Chinese app names).
+        guard text.unicodeScalars.contains(where: { !$0.isASCII }) else { return [] }
+        guard let latin = text.applyingTransform(.toLatin, reverse: false)?
+            .applyingTransform(.stripDiacritics, reverse: false)?
+            .lowercased() else { return [] }
+        let syllables = latin.split { !$0.isLetter && !$0.isNumber }
+        guard !syllables.isEmpty else { return [] }
+        let joined = syllables.joined()
+        let initials = String(syllables.compactMap(\.first))
+        return joined == initials ? [joined] : [joined, initials]
+    }
+
+    /// Directly extracts Simplified Chinese (`zh_CN` / `zh-Hans`) localized app names from either
+    /// Apple's compiled `InfoPlist.loctable` (used by macOS system apps like 终端, 备忘录, 系统设置)
+    /// or `*.lproj/InfoPlist.strings` (used by third-party apps like 钉钉, 豆包, 百度网盘, 微信).
+    static func readChineseBundleName(for appURL: URL) -> String? {
+        let resources = appURL.appendingPathComponent("Contents/Resources", isDirectory: true)
+        let preferredLocales = ["zh_CN", "zh-Hans", "zh_Hans", "zh-Hans-CN", "zh"]
+
+        // 1. Check compiled InfoPlist.loctable (macOS 13+ system & Apple apps).
+        let loctableURL = resources.appendingPathComponent("InfoPlist.loctable")
+        if let table = NSDictionary(contentsOf: loctableURL) {
+            for locale in preferredLocales {
+                if let sub = table[locale] as? NSDictionary,
+                   let name = (sub["CFBundleDisplayName"] as? String) ?? (sub["CFBundleName"] as? String),
+                   !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return name.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+        }
+
+        // 2. Check *.lproj/InfoPlist.strings (third-party apps).
+        for locale in preferredLocales {
+            let stringsURL = resources
+                .appendingPathComponent("\(locale).lproj", isDirectory: true)
+                .appendingPathComponent("InfoPlist.strings")
+            if let dict = NSDictionary(contentsOf: stringsURL),
+               let name = (dict["CFBundleDisplayName"] as? String) ?? (dict["CFBundleName"] as? String),
+               !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return name.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return nil
+    }
+
+    private static var prefersChineseLocale: Bool {
+        Locale.preferredLanguages.first.map { $0.lowercased().hasPrefix("zh") } ?? true
+    }
+
     @discardableResult
     static func scan() -> [InstalledApp] {
         let files = FileManager.default
-        let roots = ["/Applications", "/System/Applications",
-                     files.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path]
+        let preferZh = prefersChineseLocale
+        let roots = [
+            "/Applications",
+            "/System/Applications",
+            "/System/Cryptexes/App/System/Applications",
+            files.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path
+        ]
         var apps: [String: InstalledApp] = [:]
+
+        func registerApp(at url: URL) {
+            guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, apps[id] == nil else { return }
+            let rawDisplay = files.displayName(atPath: url.path)
+            let systemName = rawDisplay.hasSuffix(".app") ? String(rawDisplay.dropLast(4)) : rawDisplay
+            let fileStem = url.deletingPathExtension().lastPathComponent
+            let zhName = readChineseBundleName(for: url)
+            let infoDisplay = bundle.infoDictionary?["CFBundleDisplayName"] as? String
+            let infoName = bundle.infoDictionary?["CFBundleName"] as? String
+            let localizedDisplay = bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String
+            let localizedName = bundle.localizedInfoDictionary?["CFBundleName"] as? String
+
+            let primary: String
+            if preferZh, let zhName, !zhName.isEmpty {
+                primary = zhName
+            } else if !systemName.isEmpty {
+                primary = systemName
+            } else {
+                primary = zhName ?? localizedDisplay ?? localizedName ?? infoDisplay ?? infoName ?? fileStem
+            }
+
+            let candidateSecondary = [fileStem, infoDisplay, infoName, localizedDisplay, localizedName]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty && $0.caseInsensitiveCompare(primary) != .orderedSame }
+
+            var aliasSet: [String] = []
+            for raw in [zhName, systemName, fileStem, infoDisplay, infoName, localizedDisplay, localizedName] {
+                if let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !s.isEmpty,
+                   s.caseInsensitiveCompare(primary) != .orderedSame,
+                   !aliasSet.contains(where: { $0.caseInsensitiveCompare(s) == .orderedSame }) {
+                    aliasSet.append(s)
+                }
+            }
+            aliasSet.append(contentsOf: pinyinAliases(for: primary))
+            if let zhName, zhName != primary {
+                aliasSet.append(contentsOf: pinyinAliases(for: zhName))
+            }
+
+            apps[id] = InstalledApp(
+                entry: DockEntry(bundleID: id, path: url.path),
+                name: primary,
+                secondaryName: candidateSecondary,
+                aliases: aliasSet
+            )
+        }
+
         for root in roots {
-            guard let urls = files.enumerator(at: URL(fileURLWithPath: root, isDirectory: true),
-                                             includingPropertiesForKeys: [.isDirectoryKey],
-                                             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            guard let urls = files.enumerator(
+                at: URL(fileURLWithPath: root, isDirectory: true),
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            ) else { continue }
             for case let url as URL in urls where url.pathExtension.lowercased() == "app" {
                 urls.skipDescendants()
-                guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, apps[id] == nil else { continue }
-                let displayName = files.displayName(atPath: url.path)
-                let name = bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String
-                    ?? bundle.localizedInfoDictionary?["CFBundleName"] as? String
-                    ?? (displayName.hasSuffix(".app") ? String(displayName.dropLast(4)) : displayName)
-                apps[id] = InstalledApp(entry: DockEntry(bundleID: id, path: url.path), name: name)
+                registerApp(at: url)
             }
         }
+
+        // Also include Finder from CoreServices so users can re-add it if removed.
+        let finderURL = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app", isDirectory: true)
+        if files.fileExists(atPath: finderURL.path) {
+            registerApp(at: finderURL)
+        }
+
         let sorted = apps.values.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             return order == .orderedSame ? $0.entry.bundleID < $1.entry.bundleID : order == .orderedAscending

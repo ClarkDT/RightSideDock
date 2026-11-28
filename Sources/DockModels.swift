@@ -162,6 +162,10 @@ struct DockEntry: Codable, Equatable {
         switch kind {
         case .app:
             if let url = resolvedURL {
+                if let zh = InstalledApp.readChineseBundleName(for: url),
+                   (Locale.preferredLanguages.first?.lowercased().hasPrefix("zh") ?? true) {
+                    return zh
+                }
                 let name = FileManager.default.displayName(atPath: url.path)
                 return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
             }

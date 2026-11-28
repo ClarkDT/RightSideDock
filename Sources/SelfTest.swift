@@ -266,6 +266,38 @@ enum SelfTest {
                   "AccessibilityGuideWindowController locates RightSideDock.app bundle for drag-in")
         }
 
+        // 10. Bilingual / Pinyin app search & menu bar template icon.
+        let pinyin = InstalledApp.pinyinAliases(for: "终端")
+        check(pinyin.contains("zhongduan") && pinyin.contains("zd"),
+              "InstalledApp.pinyinAliases generates full pinyin and initials for Chinese names")
+
+        let mockTerminal = InstalledApp(
+            entry: DockEntry(bundleID: "com.apple.Terminal", path: "/System/Applications/Utilities/Terminal.app"),
+            name: "终端",
+            secondaryName: "Terminal",
+            aliases: ["Terminal"] + pinyin
+        )
+        check(mockTerminal.matchRank(for: "终端") == 0
+              && mockTerminal.matchRank(for: "Terminal") == 2
+              && mockTerminal.matchRank(for: "zd") == 4
+              && mockTerminal.matchRank(for: "com.apple.Terminal") == 5,
+              "InstalledApp.matchRank matches Chinese, English, Pinyin initials, and Bundle ID with priority")
+
+        InstalledApp.invalidateCache()
+        let allApps = InstalledApp.scan()
+        let scannedTerminal = allApps.first { $0.entry.bundleID == "com.apple.Terminal" }
+        let terminalZh = InstalledApp.readChineseBundleName(for: URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app"))
+        check(terminalZh == "终端" && scannedTerminal?.matchRank(for: "终端") != nil && scannedTerminal?.matchRank(for: "Terminal") != nil,
+              "InstalledApp extracts '终端' from InfoPlist.loctable and matches both '终端' and 'Terminal'")
+        let chineseCount = allApps.filter { $0.name.unicodeScalars.contains { !$0.isASCII } }.count
+        print("  (indexed \(allApps.count) apps total, \(chineseCount) with localized Chinese names)")
+
+        let rightStatusIcon = StatusBarController.makeTemplateIcon(edge: .right)
+        let leftStatusIcon = StatusBarController.makeTemplateIcon(edge: .left)
+        check(rightStatusIcon.isTemplate && rightStatusIcon.size == NSSize(width: 18, height: 18)
+              && leftStatusIcon.isTemplate && leftStatusIcon.size == NSSize(width: 18, height: 18),
+              "StatusBarController renders 18x18 template icons for left and right dock edges")
+
         if let versionFile = try? String(contentsOfFile: "VERSION", encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines) {
             check(versionFile == appDefaultVersion, "VERSION file matches appDefaultVersion (\(versionFile))")

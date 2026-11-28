@@ -1,7 +1,201 @@
 import Cocoa
 import UniformTypeIdentifiers
 
+/// Sidebar navigation row with SF Symbol + label and native pill selection state.
+private final class SidebarNavItemView: NSControl {
+    private var trackingArea: NSTrackingArea?
+    private let iconView = NSImageView()
+    private let titleField = NSTextField(labelWithString: "")
+
+    var isSelected = false { didSet { refreshAppearance() } }
+    private var isHovered = false { didSet { refreshAppearance() } }
+
+    init(title: String, symbol: String, target: AnyObject?, action: Selector) {
+        super.init(frame: .zero)
+        self.target = target
+        self.action = action
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+        layer?.cornerRadius = 7
+
+        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+            iconView.image = img.withSymbolConfiguration(.init(pointSize: 13.5, weight: .medium))
+        }
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleField.stringValue = title
+        titleField.font = .systemFont(ofSize: 13, weight: .regular)
+        titleField.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(iconView)
+        addSubview(titleField)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 32),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 18),
+            titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+            titleField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            titleField.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+        refreshAppearance()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshAppearance()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        sendAction(action, to: target)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+    }
+
+    private func refreshAppearance() {
+        titleField.font = .systemFont(ofSize: 13, weight: isSelected ? .medium : .regular)
+        titleField.textColor = isSelected ? .labelColor : .secondaryLabelColor
+        iconView.contentTintColor = isSelected ? .controlAccentColor : .secondaryLabelColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isSelected {
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.09).cgColor
+            } else if isHovered {
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.045).cgColor
+            } else {
+                layer?.backgroundColor = NSColor.clear.cgColor
+            }
+        }
+    }
+}
+
+/// Elevated modern grouped card (`controlBackgroundColor` — crisp white in Light Mode,
+/// subtle dark charcoal in Dark Mode, matching macOS Sequoia System Settings).
+private final class ModernSettingsCard: NSView {
+    private let stack = NSStackView()
+
+    init(rows: [NSView]) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+        layer?.cornerRadius = 10
+        layer?.borderWidth = 0.5
+
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
+
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                let sep = makeHairline()
+                stack.addArrangedSubview(sep)
+                sep.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
+            row.translatesAutoresizingMaskIntoConstraints = false
+            stack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        refreshColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshColors()
+    }
+
+    private func refreshColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.65).cgColor
+        }
+    }
+
+    private func makeHairline() -> NSView {
+        let wrap = NSView()
+        wrap.translatesAutoresizingMaskIntoConstraints = false
+        let line = NSBox()
+        line.boxType = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        wrap.addSubview(line)
+        NSLayoutConstraint.activate([
+            wrap.heightAnchor.constraint(equalToConstant: 1),
+            line.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 16),
+            line.trailingAnchor.constraint(equalTo: wrap.trailingAnchor, constant: -16),
+            line.centerYAnchor.constraint(equalTo: wrap.centerYAnchor)
+        ])
+        return wrap
+    }
+}
+
 final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
+    private enum Section: Int, CaseIterable {
+        case appearance = 0
+        case position
+        case interaction
+        case backup
+
+        var sidebarTitle: String {
+            switch self {
+            case .appearance: return "外观与尺寸"
+            case .position: return "位置与屏幕"
+            case .interaction: return "交互与热键"
+            case .backup: return "备份与关于"
+            }
+        }
+
+        var headerSubtitle: String {
+            switch self {
+            case .appearance: return "调节图标大小、间距、边距以及鼠标悬停放大比例"
+            case .position: return "选择副 Dock 停靠方向与目标显示器，也可直接拖拽栏体换边"
+            case .interaction: return "配置边缘自动隐藏、点击隐藏、主 Dock 拖入权限与全局快捷键"
+            case .backup: return "导出或恢复完整配置文件，或重置外观与交互参数"
+            }
+        }
+
+        var symbolName: String {
+            switch self {
+            case .appearance: return "paintbrush"
+            case .position: return "sidebar.right"
+            case .interaction: return "bolt.horizontal"
+            case .backup: return "archivebox"
+            }
+        }
+    }
+
     private var settings: DockSettings
     private let onSettingsChanged: (DockSettings) -> Void
     private let onExportBackup: (NSWindow) -> Void
@@ -9,17 +203,12 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let onOpenAccessibilityGuide: () -> Void
     var onVisibilityChanged: ((Bool) -> Void)?
 
-    private let tabSegment = NSSegmentedControl(
-        labels: ["外观与位置", "交互与热键"],
-        trackingMode: .selectOne,
-        target: nil,
-        action: nil
-    )
-    private let pageContainer = NSView()
-    private var pageViews: [NSView] = []
-    private var pageHeightConstraint: NSLayoutConstraint?
+    private var navItems: [Section: SidebarNavItemView] = [:]
+    private var sectionPanes: [Section: NSView] = [:]
+    private let headerTitleField = NSTextField(labelWithString: "")
+    private let headerSubtitleField = NSTextField(labelWithString: "")
 
-    // Page 0: Appearance & Position
+    // Appearance controls
     private let iconSizeSlider = NSSlider(value: 38, minValue: 28, maxValue: 56, target: nil, action: nil)
     private let iconSizeLabel = NSTextField(labelWithString: "")
 
@@ -32,13 +221,14 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let hoverSlider = NSSlider(value: 1.22, minValue: 1.00, maxValue: 1.45, target: nil, action: nil)
     private let hoverLabel = NSTextField(labelWithString: "")
 
-    private let edgeSegment = NSSegmentedControl(labels: ["屏幕右侧", "屏幕左侧"], trackingMode: .selectOne, target: nil, action: nil)
-    private let alignSegment = NSSegmentedControl(labels: ["偏上", "垂直居中", "偏下"], trackingMode: .selectOne, target: nil, action: nil)
+    // Position controls
+    private let edgeSegment = NSSegmentedControl(labels: ["右侧", "左侧"], trackingMode: .selectOne, target: nil, action: nil)
+    private let alignSegment = NSSegmentedControl(labels: ["偏上", "居中", "偏下"], trackingMode: .selectOne, target: nil, action: nil)
     private let screenPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private var screenChoices: [DockScreenMode] = []
 
-    // Page 1: Auto-Hide, Interaction & Hotkey
-    private let autoHideCheck = NSButton(checkboxWithTitle: "开启自动隐藏（鼠标移近屏幕边缘时展开）", target: nil, action: nil)
+    // Interaction controls
+    private let autoHideSwitch = NSSwitch()
     private let delaySlider = NSSlider(value: 0.35, minValue: 0.05, maxValue: 2.00, target: nil, action: nil)
     private let delayLabel = NSTextField(labelWithString: "")
 
@@ -48,10 +238,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let triggerSlider = NSSlider(value: 6, minValue: 2, maxValue: 24, target: nil, action: nil)
     private let triggerLabel = NSTextField(labelWithString: "")
 
-    private let clickToHideCheck = NSButton(checkboxWithTitle: "再次点击当前前台应用图标时将其隐藏（类似 ⌘H）", target: nil, action: nil)
+    private let clickToHideSwitch = NSSwitch()
     private let dockDragStatusLabel = NSTextField(labelWithString: "")
-    private let dockDragAuthButton = NSButton(title: "授权“辅助功能”…", target: nil, action: nil)
-
+    private let dockDragAuthButton = NSButton(title: "开启…", target: nil, action: nil)
     private let recorderButton = ShortcutRecorderButton(frame: .zero)
 
     var isWindowShown: Bool { window?.isVisible == true }
@@ -71,18 +260,22 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         self.onOpenAccessibilityGuide = onOpenAccessibilityGuide
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 440),
-            styleMask: [.titled, .closable],
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 452),
+            styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         win.title = "RightSideDock 设置"
+        win.titleVisibility = .hidden
+        win.titlebarAppearsTransparent = true
+        win.isMovableByWindowBackground = true
         win.isReleasedWhenClosed = false
         super.init(window: win)
         win.delegate = self
-        buildUI(in: win)
+
+        buildSplitLayout(in: win)
         syncControls()
-        selectTab(0, animated: false)
+        selectSection(.appearance)
         win.center()
     }
 
@@ -117,244 +310,361 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         DispatchQueue.main.async { AppFocus.restore(to: previous) }
     }
 
-    // MARK: UI Construction
+    // MARK: Modern Split-Sidebar Layout
 
-    private func buildUI(in win: NSWindow) {
-        let root = NSStackView()
-        root.orientation = .vertical
-        root.alignment = .centerX
-        root.spacing = 14
-        root.edgeInsets = NSEdgeInsets(top: 16, left: 22, bottom: 18, right: 22)
-        root.translatesAutoresizingMaskIntoConstraints = false
+    private func buildSplitLayout(in win: NSWindow) {
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 452))
 
-        tabSegment.selectedSegment = 0
-        tabSegment.target = self
-        tabSegment.action = #selector(tabChanged)
-        tabSegment.controlSize = .regular
-        root.addArrangedSubview(tabSegment)
+        // Left frosted sidebar
+        let sidebar = NSVisualEffectView()
+        sidebar.material = .sidebar
+        sidebar.blendingMode = .behindWindow
+        sidebar.state = .active
+        sidebar.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(sidebar)
 
-        pageContainer.translatesAutoresizingMaskIntoConstraints = false
-        let p0 = buildAppearancePage()
-        let p1 = buildInteractionPage()
-        pageViews = [p0, p1]
-        for page in pageViews {
-            page.translatesAutoresizingMaskIntoConstraints = false
-            pageContainer.addSubview(page)
+        // Brand row under window traffic lights
+        let brandIcon = NSImageView()
+        brandIcon.image = NSApp.applicationIconImage
+        brandIcon.imageScaling = .scaleProportionallyUpOrDown
+        brandIcon.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            brandIcon.widthAnchor.constraint(equalToConstant: 20),
+            brandIcon.heightAnchor.constraint(equalToConstant: 20)
+        ])
+        let brandLabel = NSTextField(labelWithString: "RightSideDock")
+        brandLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        brandLabel.textColor = .labelColor
+        let brandRow = NSStackView(views: [brandIcon, brandLabel])
+        brandRow.orientation = .horizontal
+        brandRow.alignment = .centerY
+        brandRow.spacing = 7
+        brandRow.translatesAutoresizingMaskIntoConstraints = false
+        sidebar.addSubview(brandRow)
+
+        let navStack = NSStackView()
+        navStack.orientation = .vertical
+        navStack.alignment = .leading
+        navStack.spacing = 4
+        navStack.translatesAutoresizingMaskIntoConstraints = false
+        for section in Section.allCases {
+            let item = SidebarNavItemView(
+                title: section.sidebarTitle,
+                symbol: section.symbolName,
+                target: self,
+                action: #selector(navItemClicked(_:))
+            )
+            item.tag = section.rawValue
+            navStack.addArrangedSubview(item)
+            item.widthAnchor.constraint(equalTo: navStack.widthAnchor).isActive = true
+            navItems[section] = item
+        }
+        sidebar.addSubview(navStack)
+
+        // Vertical hairline divider
+        let divider = NSBox()
+        divider.boxType = .separator
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(divider)
+
+        // Right content pane
+        let detailPane = NSView()
+        detailPane.wantsLayer = true
+        detailPane.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(detailPane)
+
+        headerTitleField.font = .systemFont(ofSize: 17, weight: .semibold)
+        headerTitleField.textColor = .labelColor
+        headerTitleField.translatesAutoresizingMaskIntoConstraints = false
+
+        headerSubtitleField.font = .systemFont(ofSize: 12, weight: .regular)
+        headerSubtitleField.textColor = .secondaryLabelColor
+        headerSubtitleField.translatesAutoresizingMaskIntoConstraints = false
+
+        let bodyHost = NSView()
+        bodyHost.translatesAutoresizingMaskIntoConstraints = false
+        detailPane.addSubview(headerTitleField)
+        detailPane.addSubview(headerSubtitleField)
+        detailPane.addSubview(bodyHost)
+
+        let builders: [(Section, NSView)] = [
+            (.appearance, buildAppearanceSection()),
+            (.position, buildPositionSection()),
+            (.interaction, buildInteractionSection()),
+            (.backup, buildBackupSection())
+        ]
+        for (section, pane) in builders {
+            pane.translatesAutoresizingMaskIntoConstraints = false
+            bodyHost.addSubview(pane)
+            sectionPanes[section] = pane
             NSLayoutConstraint.activate([
-                page.topAnchor.constraint(equalTo: pageContainer.topAnchor),
-                page.leadingAnchor.constraint(equalTo: pageContainer.leadingAnchor),
-                page.trailingAnchor.constraint(equalTo: pageContainer.trailingAnchor)
+                pane.topAnchor.constraint(equalTo: bodyHost.topAnchor),
+                pane.leadingAnchor.constraint(equalTo: bodyHost.leadingAnchor),
+                pane.trailingAnchor.constraint(equalTo: bodyHost.trailingAnchor)
             ])
         }
-        let hConstraint = pageContainer.heightAnchor.constraint(equalToConstant: 320)
-        hConstraint.isActive = true
-        pageHeightConstraint = hConstraint
-        root.addArrangedSubview(pageContainer)
-
-        root.addArrangedSubview(dividerLine())
-
-        let exportBtn = NSButton(title: "导出配置…", target: self, action: #selector(exportClicked))
-        exportBtn.bezelStyle = .rounded
-        let importBtn = NSButton(title: "导入配置…", target: self, action: #selector(importClicked))
-        importBtn.bezelStyle = .rounded
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let resetBtn = NSButton(title: "恢复副 Dock 默认参数", target: self, action: #selector(resetDefaultsClicked))
-        resetBtn.bezelStyle = .rounded
-
-        let footer = NSStackView(views: [exportBtn, importBtn, spacer, resetBtn])
-        footer.orientation = .horizontal
-        footer.alignment = .centerY
-        footer.spacing = 8
-        root.addArrangedSubview(footer)
-
-        let content = NSView()
-        content.addSubview(root)
-        win.contentView = content
 
         NSLayoutConstraint.activate([
-            root.topAnchor.constraint(equalTo: content.topAnchor),
-            root.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            root.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            root.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            pageContainer.widthAnchor.constraint(equalToConstant: 456),
-            footer.widthAnchor.constraint(equalToConstant: 456)
+            sidebar.topAnchor.constraint(equalTo: root.topAnchor),
+            sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sidebar.widthAnchor.constraint(equalToConstant: 172),
+
+            brandRow.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 48),
+            brandRow.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 18),
+
+            navStack.topAnchor.constraint(equalTo: brandRow.bottomAnchor, constant: 16),
+            navStack.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 12),
+            navStack.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -12),
+
+            divider.topAnchor.constraint(equalTo: root.topAnchor),
+            divider.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            divider.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            divider.widthAnchor.constraint(equalToConstant: 1),
+
+            detailPane.topAnchor.constraint(equalTo: root.topAnchor),
+            detailPane.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            detailPane.leadingAnchor.constraint(equalTo: divider.trailingAnchor),
+            detailPane.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+
+            headerTitleField.topAnchor.constraint(equalTo: detailPane.topAnchor, constant: 28),
+            headerTitleField.leadingAnchor.constraint(equalTo: detailPane.leadingAnchor, constant: 28),
+
+            headerSubtitleField.topAnchor.constraint(equalTo: headerTitleField.bottomAnchor, constant: 4),
+            headerSubtitleField.leadingAnchor.constraint(equalTo: headerTitleField.leadingAnchor),
+            headerSubtitleField.trailingAnchor.constraint(equalTo: detailPane.trailingAnchor, constant: -28),
+
+            bodyHost.topAnchor.constraint(equalTo: headerSubtitleField.bottomAnchor, constant: 18),
+            bodyHost.leadingAnchor.constraint(equalTo: detailPane.leadingAnchor, constant: 28),
+            bodyHost.trailingAnchor.constraint(equalTo: detailPane.trailingAnchor, constant: -28),
+            bodyHost.bottomAnchor.constraint(equalTo: detailPane.bottomAnchor, constant: -24)
         ])
+
+        win.contentView = root
     }
 
-    private func buildAppearancePage() -> NSView {
-        let stack = makePageStack()
-        stack.addArrangedSubview(sectionHeader("外观与尺寸"))
-        stack.addArrangedSubview(sliderRow("图标大小", slider: iconSizeSlider, valueLabel: iconSizeLabel, action: #selector(sliderEdited)))
-        stack.addArrangedSubview(sliderRow("图标间距", slider: spacingSlider, valueLabel: spacingLabel, action: #selector(sliderEdited)))
-        stack.addArrangedSubview(sliderRow("屏幕边距", slider: marginSlider, valueLabel: marginLabel, action: #selector(sliderEdited)))
-        stack.addArrangedSubview(sliderRow("悬停放大", slider: hoverSlider, valueLabel: hoverLabel, action: #selector(sliderEdited)))
+    // MARK: Section Panes
 
-        stack.addArrangedSubview(dividerLine())
+    private func buildAppearanceSection() -> NSView {
+        let stack = makeBodyStack()
+        let card = ModernSettingsCard(rows: [
+            sliderRow("图标大小", subtitle: "副 Dock 内单个应用图标尺寸（28–56 pt）", slider: iconSizeSlider, readout: iconSizeLabel),
+            sliderRow("图标间距", subtitle: "相邻两个图标之间的留白距离", slider: spacingSlider, readout: spacingLabel),
+            sliderRow("屏幕边距", subtitle: "副 Dock 面板距离屏幕物理边缘的间隙", slider: marginSlider, readout: marginLabel),
+            sliderRow("悬停放大", subtitle: "鼠标移到图标上时的弹性放大比例", slider: hoverSlider, readout: hoverLabel)
+        ])
+        stack.addArrangedSubview(card)
+        card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        return stack
+    }
 
-        stack.addArrangedSubview(sectionHeader("位置与显示器"))
+    private func buildPositionSection() -> NSView {
+        let stack = makeBodyStack()
         edgeSegment.target = self
         edgeSegment.action = #selector(positionEdited)
         alignSegment.target = self
         alignSegment.action = #selector(positionEdited)
         screenPopup.target = self
         screenPopup.action = #selector(screenEdited)
+        screenPopup.controlSize = .regular
+        screenPopup.translatesAutoresizingMaskIntoConstraints = false
+        screenPopup.widthAnchor.constraint(lessThanOrEqualToConstant: 210).isActive = true
         rebuildScreenPopup()
 
-        stack.addArrangedSubview(labeledControlRow("停靠侧边", control: edgeSegment))
-        stack.addArrangedSubview(labeledControlRow("垂直对齐", control: alignSegment))
-        stack.addArrangedSubview(labeledControlRow("目标显示器", control: screenPopup))
-
-        let dragHint = NSTextField(labelWithString: "提示：也可以直接按住副 Dock 空白处或顶部横条，拖到屏幕另一侧或上/中/下位置。")
-        dragHint.font = .systemFont(ofSize: 11)
-        dragHint.textColor = .tertiaryLabelColor
-        stack.addArrangedSubview(dragHint)
+        let card = ModernSettingsCard(rows: [
+            controlRow("停靠侧边", subtitle: "直接按住副 Dock 顶部横条或空白处拖动也可换边", control: edgeSegment),
+            controlRow("垂直对齐", subtitle: "拖动松手时会根据整个栏体的中点自动吸附", control: alignSegment),
+            controlRow("目标显示器", subtitle: "多屏环境下固定在某块屏幕或跟随光标切换", control: screenPopup)
+        ])
+        stack.addArrangedSubview(card)
+        card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         return stack
     }
 
-    private func buildInteractionPage() -> NSView {
-        let stack = makePageStack()
-        stack.addArrangedSubview(sectionHeader("自动隐藏与交互"))
-        autoHideCheck.target = self
-        autoHideCheck.action = #selector(checkboxEdited)
-        clickToHideCheck.target = self
-        clickToHideCheck.action = #selector(checkboxEdited)
+    private func buildInteractionSection() -> NSView {
+        let stack = makeBodyStack()
 
-        stack.addArrangedSubview(autoHideCheck)
-        stack.addArrangedSubview(sliderRow("收起延迟", slider: delaySlider, valueLabel: delayLabel, action: #selector(sliderEdited)))
-        stack.addArrangedSubview(sliderRow("动画时长", slider: durationSlider, valueLabel: durationLabel, action: #selector(sliderEdited)))
-        stack.addArrangedSubview(sliderRow("边缘感应宽度", slider: triggerSlider, valueLabel: triggerLabel, action: #selector(sliderEdited)))
-        stack.addArrangedSubview(clickToHideCheck)
+        autoHideSwitch.controlSize = .small
+        autoHideSwitch.target = self
+        autoHideSwitch.action = #selector(switchEdited)
+
+        clickToHideSwitch.controlSize = .small
+        clickToHideSwitch.target = self
+        clickToHideSwitch.action = #selector(switchEdited)
 
         dockDragStatusLabel.font = .systemFont(ofSize: 12)
         dockDragAuthButton.bezelStyle = .rounded
         dockDragAuthButton.controlSize = .small
         dockDragAuthButton.target = self
         dockDragAuthButton.action = #selector(authorizeAccessibilityClicked)
-        let dockDragStack = NSStackView(views: [dockDragStatusLabel, dockDragAuthButton])
-        dockDragStack.spacing = 8
-        dockDragStack.alignment = .centerY
-        stack.addArrangedSubview(labeledControlRow("从主 Dock 拖入", control: dockDragStack))
+        let dockDragControl = NSStackView(views: [dockDragStatusLabel, dockDragAuthButton])
+        dockDragControl.spacing = 6
+        dockDragControl.alignment = .centerY
 
-        stack.addArrangedSubview(dividerLine())
-
-        stack.addArrangedSubview(sectionHeader("全局快捷键"))
+        recorderButton.controlSize = .small
         recorderButton.onChange = { [weak self] newBinding in
             guard let self else { return }
             self.settings.hotkey = newBinding
             self.publishChange()
         }
-        let defaultHKBtn = NSButton(title: "默认 ⌃⌥D", target: self, action: #selector(resetDefaultHotkey))
+        let defaultHKBtn = NSButton(title: "默认", target: self, action: #selector(resetDefaultHotkey))
         defaultHKBtn.bezelStyle = .rounded
+        defaultHKBtn.controlSize = .small
         let clearHKBtn = NSButton(title: "清除", target: self, action: #selector(clearHotkey))
         clearHKBtn.bezelStyle = .rounded
+        clearHKBtn.controlSize = .small
         let hkStack = NSStackView(views: [recorderButton, defaultHKBtn, clearHKBtn])
-        hkStack.spacing = 6
-        stack.addArrangedSubview(labeledControlRow("展开/收起热键", control: hkStack))
+        hkStack.spacing = 5
+        hkStack.alignment = .centerY
+
+        let card1 = ModernSettingsCard(rows: [
+            controlRow("边缘自动隐藏", subtitle: "移近屏幕边缘自动展开，静止零轮询", control: autoHideSwitch),
+            sliderRow("收起延迟", subtitle: nil, slider: delaySlider, readout: delayLabel),
+            sliderRow("动画时长", subtitle: nil, slider: durationSlider, readout: durationLabel),
+            sliderRow("感应区宽度", subtitle: nil, slider: triggerSlider, readout: triggerLabel)
+        ])
+        stack.addArrangedSubview(card1)
+        card1.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        let card2 = ModernSettingsCard(rows: [
+            controlRow("再次点击隐藏前台应用", subtitle: "类似 ⌘H 快捷收起当前最前窗口", control: clickToHideSwitch),
+            controlRow("从系统主 Dock 拖入", subtitle: "辅助功能授权状态", control: dockDragControl),
+            controlRow("展开 / 收起快捷键", subtitle: nil, control: hkStack)
+        ])
+        stack.addArrangedSubview(card2)
+        card2.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         return stack
     }
 
-    private func makePageStack() -> NSStackView {
+    private func buildBackupSection() -> NSView {
+        let stack = makeBodyStack()
+
+        let exportBtn = NSButton(title: "导出 JSON…", target: self, action: #selector(exportClicked))
+        exportBtn.bezelStyle = .rounded
+        exportBtn.controlSize = .small
+
+        let importBtn = NSButton(title: "导入 JSON…", target: self, action: #selector(importClicked))
+        importBtn.bezelStyle = .rounded
+        importBtn.controlSize = .small
+
+        let resetBtn = NSButton(title: "恢复默认参数", target: self, action: #selector(resetDefaultsClicked))
+        resetBtn.bezelStyle = .rounded
+        resetBtn.controlSize = .small
+
+        let card = ModernSettingsCard(rows: [
+            controlRow("导出配置文件", subtitle: "备份当前所有固定条目与视觉/交互设置", control: exportBtn),
+            controlRow("导入配置文件", subtitle: "从备份 JSON 一键还原你的副 Dock 布局", control: importBtn),
+            controlRow("重置外观与交互参数", subtitle: "恢复默认尺寸与动画，不会清空已固定应用", control: resetBtn)
+        ])
+        stack.addArrangedSubview(card)
+        card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? appDefaultVersion
+        let about = NSTextField(labelWithString: "RightSideDock v\(version) · 原生 AppKit 构建")
+        about.font = .systemFont(ofSize: 11)
+        about.textColor = .tertiaryLabelColor
+        stack.addArrangedSubview(about)
+        return stack
+    }
+
+    private func makeBodyStack() -> NSStackView {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 12
+        stack.spacing = 14
         return stack
     }
 
-    @objc private func tabChanged() {
-        recorderButton.stopRecording()
-        selectTab(tabSegment.selectedSegment, animated: true)
-    }
+    private func controlRow(_ title: String, subtitle: String?, control: NSView) -> NSView {
+        let row = NSView()
+        row.translatesAutoresizingMaskIntoConstraints = false
 
-    private func selectTab(_ index: Int, animated: Bool) {
-        guard pageViews.indices.contains(index), let win = window else { return }
-        tabSegment.selectedSegment = index
-        for (i, view) in pageViews.enumerated() {
-            view.isHidden = (i != index)
+        let titleField = NSTextField(labelWithString: title)
+        titleField.font = .systemFont(ofSize: 13, weight: .regular)
+        titleField.textColor = .labelColor
+
+        let textStack = NSStackView(views: [titleField])
+        textStack.orientation = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 2
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+
+        if let subtitle, !subtitle.isEmpty {
+            let sub = NSTextField(labelWithString: subtitle)
+            sub.font = .systemFont(ofSize: 11)
+            sub.textColor = .tertiaryLabelColor
+            sub.lineBreakMode = .byTruncatingTail
+            textStack.addArrangedSubview(sub)
         }
-        let targetPage = pageViews[index]
-        targetPage.layoutSubtreeIfNeeded()
-        let pageHeight = targetPage.fittingSize.height
-        pageHeightConstraint?.constant = pageHeight
 
-        win.contentView?.layoutSubtreeIfNeeded()
-        let newContentSize = win.contentView?.fittingSize ?? NSSize(width: 500, height: 420)
-        let newFrameSize = win.frameRect(forContentRect: NSRect(origin: .zero, size: newContentSize)).size
-        var frame = win.frame
-        // Anchor top edge so the tab bar stays right under the user's cursor.
-        frame.origin.y += frame.height - newFrameSize.height
-        frame.size = newFrameSize
-        if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.14
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                win.animator().setFrame(frame, display: true)
-            }
-        } else {
-            win.setFrame(frame, display: true)
-        }
-    }
+        control.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(textStack)
+        row.addSubview(control)
 
-    private func sectionHeader(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
-        label.textColor = .labelColor
-        return label
-    }
+        let vPad: CGFloat = subtitle == nil ? 9 : 10
+        NSLayoutConstraint.activate([
+            textStack.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 16),
+            textStack.topAnchor.constraint(equalTo: row.topAnchor, constant: vPad),
+            textStack.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -vPad),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -12),
 
-    private func dividerLine() -> NSBox {
-        let box = NSBox()
-        box.boxType = .separator
-        box.translatesAutoresizingMaskIntoConstraints = false
-        box.widthAnchor.constraint(equalToConstant: 456).isActive = true
-        return box
-    }
-
-    private func labeledControlRow(_ title: String, control: NSView) -> NSView {
-        let name = NSTextField(labelWithString: title)
-        name.alignment = .right
-        name.textColor = .secondaryLabelColor
-        name.translatesAutoresizingMaskIntoConstraints = false
-        name.widthAnchor.constraint(equalToConstant: 96).isActive = true
-
-        let row = NSStackView(views: [name, control])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 12
+            control.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16),
+            control.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+        ])
         return row
     }
 
-    private func sliderRow(_ title: String, slider: NSSlider, valueLabel: NSTextField, action: Selector) -> NSView {
+    private func sliderRow(_ title: String, subtitle: String?, slider: NSSlider, readout: NSTextField) -> NSView {
+        slider.controlSize = .small
         slider.target = self
-        slider.action = action
+        slider.action = #selector(sliderEdited)
         slider.isContinuous = true
         slider.translatesAutoresizingMaskIntoConstraints = false
-        slider.widthAnchor.constraint(equalToConstant: 248).isActive = true
+        slider.widthAnchor.constraint(equalToConstant: 148).isActive = true
 
-        valueLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        valueLabel.textColor = .secondaryLabelColor
-        valueLabel.alignment = .right
-        valueLabel.translatesAutoresizingMaskIntoConstraints = false
-        valueLabel.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        readout.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        readout.textColor = .secondaryLabelColor
+        readout.alignment = .right
+        readout.translatesAutoresizingMaskIntoConstraints = false
+        readout.widthAnchor.constraint(equalToConstant: 52).isActive = true
 
-        let inner = NSStackView(views: [slider, valueLabel])
-        inner.spacing = 10
+        let inner = NSStackView(views: [slider, readout])
+        inner.orientation = .horizontal
         inner.alignment = .centerY
-        return labeledControlRow(title, control: inner)
+        inner.spacing = 8
+        return controlRow(title, subtitle: subtitle, control: inner)
     }
+
+    @objc private func navItemClicked(_ sender: SidebarNavItemView) {
+        guard let section = Section(rawValue: sender.tag) else { return }
+        recorderButton.stopRecording()
+        selectSection(section)
+    }
+
+    private func selectSection(_ section: Section) {
+        headerTitleField.stringValue = section.sidebarTitle
+        headerSubtitleField.stringValue = section.headerSubtitle
+        for (s, item) in navItems {
+            item.isSelected = (s == section)
+        }
+        for (s, pane) in sectionPanes {
+            pane.isHidden = (s != section)
+        }
+    }
+
+    // MARK: State Synchronization
 
     private func rebuildScreenPopup() {
         screenPopup.removeAllItems()
         screenChoices = [.primary, .mouse]
-        screenPopup.addItem(withTitle: "主显示器（菜单栏所在屏幕）")
-        screenPopup.addItem(withTitle: "跟随鼠标所在显示器")
+        screenPopup.addItem(withTitle: "主显示器")
+        screenPopup.addItem(withTitle: "跟随鼠标屏幕")
 
         for screen in NSScreen.screens {
             if let id = screen.displayID {
                 let name = screen.localizedName
                 screenChoices.append(.specific(displayID: id, name: name))
-                screenPopup.addItem(withTitle: "固定于：\(name)")
+                screenPopup.addItem(withTitle: name)
             }
         }
         if case let .specific(savedID, savedName) = settings.screenMode,
@@ -363,7 +673,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
                return false
            }) {
             screenChoices.append(.specific(displayID: savedID, name: savedName))
-            screenPopup.addItem(withTitle: "固定于：\(savedName)（未连接）")
+            screenPopup.addItem(withTitle: "\(savedName)（未连接）")
         }
     }
 
@@ -392,14 +702,14 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             screenPopup.selectItem(at: 0)
         }
 
-        autoHideCheck.state = settings.autoHide ? .on : .off
+        autoHideSwitch.state = settings.autoHide ? .on : .off
         delaySlider.doubleValue = settings.collapseDelay
         durationSlider.doubleValue = settings.animationDuration
         triggerSlider.doubleValue = Double(settings.edgeTriggerWidth)
         delaySlider.isEnabled = settings.autoHide
         triggerSlider.isEnabled = settings.autoHide
 
-        clickToHideCheck.state = settings.clickActiveToHide ? .on : .off
+        clickToHideSwitch.state = settings.clickActiveToHide ? .on : .off
         recorderButton.binding = settings.hotkey
 
         updateReadoutLabels()
@@ -412,18 +722,14 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
     private func updateAccessibilityStatusUI() {
         if SystemDockDragMonitor.isAccessibilityTrusted {
-            dockDragStatusLabel.stringValue = "✓ 已就绪（可直接从系统主 Dock 拖过来）"
-            dockDragStatusLabel.textColor = .secondaryLabelColor
+            dockDragStatusLabel.stringValue = "✓ 已授权"
+            dockDragStatusLabel.textColor = .systemGreen
             dockDragAuthButton.isHidden = true
         } else {
-            dockDragStatusLabel.stringValue = "需开启辅助功能权限"
+            dockDragStatusLabel.stringValue = "未授权"
             dockDragStatusLabel.textColor = .tertiaryLabelColor
             dockDragAuthButton.isHidden = false
         }
-    }
-
-    @objc private func authorizeAccessibilityClicked() {
-        onOpenAccessibilityGuide()
     }
 
     private func updateReadoutLabels() {
@@ -436,8 +742,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         triggerLabel.stringValue = "\(Int(round(settings.edgeTriggerWidth))) pt"
     }
 
-    /// - Parameter syncUI: pass `false` for continuous slider edits so we don't write values
-    ///   back into the slider the user is currently dragging (causes jitter and extra work).
     private func publishChange(syncUI: Bool = true) {
         settings.clamp()
         if syncUI {
@@ -449,6 +753,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         }
         onSettingsChanged(settings)
     }
+
+    // MARK: Actions
 
     @objc private func sliderEdited() {
         let previous = settings
@@ -481,10 +787,14 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         publishChange()
     }
 
-    @objc private func checkboxEdited() {
-        settings.autoHide = autoHideCheck.state == .on
-        settings.clickActiveToHide = clickToHideCheck.state == .on
+    @objc private func switchEdited() {
+        settings.autoHide = autoHideSwitch.state == .on
+        settings.clickActiveToHide = clickToHideSwitch.state == .on
         publishChange()
+    }
+
+    @objc private func authorizeAccessibilityClicked() {
+        onOpenAccessibilityGuide()
     }
 
     @objc private func resetDefaultHotkey() {

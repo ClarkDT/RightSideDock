@@ -106,7 +106,8 @@ RightSideDock/
 │   ├── AppFocus.swift           # 非激活面板与设置窗口的前后台焦点切换/归还辅助
 │   ├── SystemDockDrag.swift     # 系统主 Dock 图标拖入识别（AXUIElement + 零开销按下过滤）
 │   ├── AccessibilityGuideWindow.swift # 带可拖拽应用图标的悬浮「辅助功能」授权向导窗口
-│   ├── AppPicker.swift          # 「⋯」应用实时搜索与快捷添加弹窗
+│   ├── StatusBarController.swift # 顶部系统菜单栏模板小图标与快捷控制菜单
+│   ├── AppPicker.swift          # 「+」应用实时搜索（中英/拼音）与快捷添加弹窗
 │   ├── FolderPopover.swift      # 固定文件夹的层级目录浏览弹窗
 │   ├── HotKeyManager.swift      # Carbon 全局热键注册与快捷键录制按钮
 │   └── SelfTest.swift           # 无界面自动化逻辑自测套件（`./RightSideDock --self-test`）

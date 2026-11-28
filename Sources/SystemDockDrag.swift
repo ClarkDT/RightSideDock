@@ -278,3 +278,63 @@ final class SystemDockDragMonitor {
         return false
     }
 }
+
+/// Inspects and restores minimized (`⌘M`) windows for target apps so clicking an icon in
+/// RightSideDock reliably brings back minimized windows instead of mis-triggering `hide()`.
+enum AppWindowHelper {
+    /// Permission-free check: returns `true` if `pid` currently has at least one normal-layer
+    /// window visible on screen (minimized windows are off-screen and therefore excluded).
+    static func hasOnScreenWindow(pid: pid_t) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        for info in list {
+            guard let owner = info[kCGWindowOwnerPID as String] as? pid_t, owner == pid,
+                  let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+                  let alpha = info[kCGWindowAlpha as String] as? Double, alpha > 0.01,
+                  let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: boundsDict),
+                  rect.width >= 40, rect.height >= 40 else {
+                continue
+            }
+            return true
+        }
+        return false
+    }
+
+    /// Returns minimized `AXWindow` elements for `pid` (requires Accessibility permission).
+    static func minimizedAXWindows(for pid: pid_t) -> [AXUIElement] {
+        guard AXIsProcessTrusted() else { return [] }
+        let appElem = AXUIElementCreateApplication(pid)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElem, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else {
+            return []
+        }
+        return windows.filter { win in
+            var minVal: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(win, kAXMinimizedAttribute as CFString, &minVal) == .success,
+                  let boolNum = minVal as? NSNumber else {
+                return false
+            }
+            return boolNum.boolValue
+        }
+    }
+
+    /// Unminimizes the first minimized window of `pid` if found. Returns `true` if a window was restored.
+    @discardableResult
+    static func unminimizeOneWindow(for pid: pid_t) -> Bool {
+        guard let first = minimizedAXWindows(for: pid).first else { return false }
+        let status = AXUIElementSetAttributeValue(first, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        _ = AXUIElementPerformAction(first, kAXRaiseAction as CFString)
+        return status == .success
+    }
+
+    /// Unminimizes all minimized windows of `pid`.
+    static func unminimizeAllWindows(for pid: pid_t) {
+        for win in minimizedAXWindows(for: pid) {
+            _ = AXUIElementSetAttributeValue(win, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            _ = AXUIElementPerformAction(win, kAXRaiseAction as CFString)
+        }
+    }
+}

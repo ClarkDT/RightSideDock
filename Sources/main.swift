@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dock: RightSideDockView?
     private var prefsController: PreferencesWindowController?
     private var accessibilityGuide: AccessibilityGuideWindowController?
+    private var statusBarController: StatusBarController?
     private var settingsSaveWork: DispatchWorkItem?
     private let hotKeyManager = HotKeyManager()
     private let systemDockDragMonitor = SystemDockDragMonitor()
@@ -75,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.updateVisibility()
         }
         hotKeyManager.register(settings.hotkey)
+        configureStatusBar()
         configureSystemDockDragMonitor()
 
         positionPanel()
@@ -148,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         suppressAutoPosition = true
         dock?.applySettings(settings)
         suppressAutoPosition = false
+        statusBarController?.updateIcon(for: settings.edge)
         if !fromPreferences {
             prefsController?.refresh(with: settings)
         }
@@ -246,6 +249,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 alert.beginSheetModal(for: hostWindow)
             }
         }
+    }
+
+    // MARK: Top Menu Bar Status Icon
+
+    private func configureStatusBar() {
+        let controller = StatusBarController()
+        controller.updateIcon(for: settings.edge)
+        controller.currentSettings = { [weak self] in self?.settings ?? DockSettings() }
+        controller.isCollapsed = { [weak self] in self?.collapsed ?? false }
+        controller.onToggleVisibility = { [weak self] in
+            guard let self else { return }
+            self.visibility.toggleByHotkey(
+                autoHideEnabled: self.settings.autoHide,
+                currentlyCollapsed: self.collapsed
+            )
+            self.updatePointerMonitors()
+            self.updateVisibility()
+        }
+        controller.onOpenAddPopover = { [weak self] in
+            guard let self else { return }
+            if self.collapsed {
+                self.visibility.toggleByHotkey(
+                    autoHideEnabled: self.settings.autoHide,
+                    currentlyCollapsed: true
+                )
+                self.updateVisibility()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                self?.dock?.handleMoreClick()
+            }
+        }
+        controller.onUpdatePosition = { [weak self] newEdge, newAlign in
+            guard let self else { return }
+            var updated = self.settings
+            if let newEdge { updated.edge = newEdge }
+            if let newAlign { updated.verticalAlignment = newAlign }
+            self.applySettings(updated, animatePosition: true)
+        }
+        controller.onToggleAutoHide = { [weak self] in
+            guard let self else { return }
+            self.settings.autoHide.toggle()
+            self.applySettings(self.settings)
+        }
+        controller.onOpenPreferences = { [weak self] in
+            self?.showPreferences(restoringFocusTo: AppFocus.frontmostOtherApp())
+        }
+        statusBarController = controller
     }
 
     // MARK: System Main Dock -> RightSideDock Drag ("Move" from macOS Dock)

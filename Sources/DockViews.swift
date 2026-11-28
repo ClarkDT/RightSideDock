@@ -33,16 +33,18 @@ final class DockItemButton: NSButton, NSDraggingSource {
 
     override func draw(_ dirtyRect: NSRect) {
         if isDividerItem {
-            let lineWidth = max(20, bounds.width - 14)
+            let lineWidth = max(18, bounds.width - 16)
             let lineRect = NSRect(
                 x: bounds.midX - lineWidth / 2,
-                y: bounds.midY - 1,
+                y: bounds.midY - 0.5,
                 width: lineWidth,
-                height: 2
+                height: 1.0
             )
-            let alpha: CGFloat = isHovered ? 0.62 : 0.26
-            NSColor.white.withAlphaComponent(alpha).setFill()
-            NSBezierPath(roundedRect: lineRect, xRadius: 1, yRadius: 1).fill()
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let baseAlpha: CGFloat = isDark ? 0.14 : 0.10
+            let alpha: CGFloat = isHovered ? 0.34 : baseAlpha
+            NSColor.labelColor.withAlphaComponent(alpha).setFill()
+            NSBezierPath(roundedRect: lineRect, xRadius: 0.5, yRadius: 0.5).fill()
         } else {
             super.draw(dirtyRect)
         }
@@ -54,7 +56,7 @@ final class DockItemButton: NSButton, NSDraggingSource {
         return NSImage(size: size, flipped: false) { rect in
             let w = max(20, rect.width - 14)
             let r = NSRect(x: rect.midX - w / 2, y: rect.midY - 1.5, width: w, height: 3)
-            NSColor.white.withAlphaComponent(0.75).setFill()
+            NSColor.labelColor.withAlphaComponent(0.70).setFill()
             NSBezierPath(roundedRect: r, xRadius: 1.5, yRadius: 1.5).fill()
             return true
         }
@@ -186,7 +188,7 @@ final class DockItemButton: NSButton, NSDraggingSource {
     }
 }
 
-// MARK: - 2. 底部低调紧凑的「⋯」触发按钮
+// MARK: - 2. 底部极简无底框「⋯」更多操作入口（悬停仅提亮三点，无跑道圆底框）
 final class MoreTriggerButton: NSButton {
     private var trackingArea: NSTrackingArea?
 
@@ -194,12 +196,11 @@ final class MoreTriggerButton: NSButton {
         super.init(frame: frameRect)
         wantsLayer = true
         isBordered = false
-        layer?.cornerRadius = 6
-        layer?.backgroundColor = NSColor.clear.cgColor
-        alphaValue = 0.45
+        layer?.backgroundColor = nil
+        alphaValue = 0.36
 
-        if let symbol = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "更多与添加") {
-            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .bold)
+        if let symbol = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "更多操作") {
+            let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold)
             image = symbol.withSymbolConfiguration(config)
             contentTintColor = .labelColor
         } else {
@@ -225,18 +226,16 @@ final class MoreTriggerButton: NSButton {
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.15
-            animator().alphaValue = 0.95
-            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
+            ctx.duration = 0.14
+            animator().alphaValue = 0.85
         }
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.15
-            animator().alphaValue = 0.45
-            layer?.backgroundColor = NSColor.clear.cgColor
+            ctx.duration = 0.16
+            animator().alphaValue = 0.36
         }
     }
 }
@@ -306,22 +305,35 @@ enum PoofEffect {
 final class DragGripView: NSView {
     private var trackingArea: NSTrackingArea?
     private let pillLayer = CALayer()
+    private var isHovered = false { didSet { refreshColor() } }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         toolTip = "按住拖动可移到屏幕左/右侧或上/中/下"
-        pillLayer.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
         pillLayer.cornerRadius = 1.75
         layer?.addSublayer(pillLayer)
+        refreshColor()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshColor()
+    }
+
+    private func refreshColor() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let alpha: CGFloat = isHovered ? 0.34 : 0.11
+            pillLayer.backgroundColor = NSColor.labelColor.withAlphaComponent(alpha).cgColor
+        }
+    }
+
     override func layout() {
         super.layout()
-        let w: CGFloat = 20
-        let h: CGFloat = 3.5
+        let w: CGFloat = 18
+        let h: CGFloat = 3.0
         pillLayer.frame = CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
     }
 
@@ -344,12 +356,12 @@ final class DragGripView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        pillLayer.backgroundColor = NSColor.white.withAlphaComponent(0.55).cgColor
+        isHovered = true
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        pillLayer.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        isHovered = false
     }
 }
 
@@ -381,9 +393,9 @@ final class SnapPreviewOverlay {
             box.wantsLayer = true
             box.autoresizingMask = [.width, .height]
             box.layer?.cornerRadius = 20
-            box.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
+            box.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
             box.layer?.borderWidth = 1.5
-            box.layer?.borderColor = NSColor.white.withAlphaComponent(0.48).cgColor
+            box.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.58).cgColor
             created.contentView = box
             created.alphaValue = 0
             panel = created
@@ -424,6 +436,9 @@ final class SnapPreviewOverlay {
 final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     private let shadowContainer = NSView()
     private let visualEffectView = NSVisualEffectView()
+    private let innerRimView = PassthroughView()
+    private let scrollMaskContainer = NSView()
+    private let scrollFadeMaskLayer = CAGradientLayer()
     private let appsStackView = NSStackView()
     private let iconScroll = NSScrollView()
     private let iconDocument = FlippedView()
@@ -472,8 +487,8 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
     private let dropSlotIndicator = PassthroughView()
     private let dragGrip = DragGripView(frame: .zero)
-    private let dividerView = NSBox()
-    private let moreButton = MoreTriggerButton(frame: NSRect(x: 0, y: 0, width: 24, height: 20))
+    private let dividerPill = PassthroughView()
+    private let moreButton = MoreTriggerButton(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
 
     private let cornerRadius: CGFloat = 20.0
     private let outerShadowPadding: CGFloat = DockSettings.outerShadowPadding
@@ -550,9 +565,9 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         shadowContainer.layer?.cornerRadius = cornerRadius
         shadowContainer.layer?.backgroundColor = NSColor.clear.cgColor
         shadowContainer.layer?.shadowColor = NSColor.black.cgColor
-        shadowContainer.layer?.shadowOpacity = 0.28
-        shadowContainer.layer?.shadowRadius = 12.0
-        shadowContainer.layer?.shadowOffset = NSSize(width: 0, height: -3)
+        shadowContainer.layer?.shadowOpacity = 0.22
+        shadowContainer.layer?.shadowRadius = 15.0
+        shadowContainer.layer?.shadowOffset = NSSize(width: 0, height: -4)
         addSubview(shadowContainer)
 
         visualEffectView.wantsLayer = true
@@ -563,8 +578,14 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         visualEffectView.layer?.cornerRadius = cornerRadius
         visualEffectView.layer?.masksToBounds = true
         visualEffectView.layer?.borderWidth = 0.5
-        visualEffectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
         shadowContainer.addSubview(visualEffectView)
+
+        // Native macOS Dock double-rim optical edge: outer hairline keyline + inner white specular bevel.
+        innerRimView.wantsLayer = true
+        innerRimView.translatesAutoresizingMaskIntoConstraints = false
+        innerRimView.layer?.cornerRadius = cornerRadius - 0.5
+        innerRimView.layer?.borderWidth = 0.75
+        visualEffectView.addSubview(innerRimView)
 
         appsStackView.orientation = .vertical
         appsStackView.alignment = .centerX
@@ -580,7 +601,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
 
         dropSlotIndicator.wantsLayer = true
         dropSlotIndicator.layer?.cornerRadius = 1.5
-        dropSlotIndicator.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.92).cgColor
+        dropSlotIndicator.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.92).cgColor
         dropSlotIndicator.isHidden = true
         iconDocument.addSubview(dropSlotIndicator)
 
@@ -606,23 +627,39 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         dragGrip.translatesAutoresizingMaskIntoConstraints = false
         visualEffectView.addSubview(dragGrip)
 
-        visualEffectView.addSubview(iconScroll)
-        iconHeight = iconScroll.heightAnchor.constraint(equalToConstant: 0)
+        scrollMaskContainer.wantsLayer = true
+        scrollMaskContainer.translatesAutoresizingMaskIntoConstraints = false
+        scrollFadeMaskLayer.startPoint = CGPoint(x: 0.5, y: 1.0)
+        scrollFadeMaskLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
+        scrollMaskContainer.addSubview(iconScroll)
+        visualEffectView.addSubview(scrollMaskContainer)
+
+        iconScroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(iconScrollBoundsChanged),
+            name: NSView.boundsDidChangeNotification,
+            object: iconScroll.contentView
+        )
+
+        iconHeight = scrollMaskContainer.heightAnchor.constraint(equalToConstant: 0)
         iconHeight.isActive = true
 
         popover.behavior = .transient
         popover.delegate = self
 
-        dividerView.boxType = .separator
-        dividerView.translatesAutoresizingMaskIntoConstraints = false
-        visualEffectView.addSubview(dividerView)
+        dividerPill.wantsLayer = true
+        dividerPill.layer?.cornerRadius = 0.75
+        dividerPill.translatesAutoresizingMaskIntoConstraints = false
+        visualEffectView.addSubview(dividerPill)
 
         moreButton.translatesAutoresizingMaskIntoConstraints = false
-        moreButton.toolTip = "添加应用 / 文件夹 / 网址 / 设置"
+        moreButton.toolTip = "更多操作（搜索添加 / 文件夹 / 网址 / 设置）"
         moreButton.target = self
         moreButton.action = #selector(handleMoreClick)
         moreButton.menu = dockMenu(for: nil)
         visualEffectView.addSubview(moreButton)
+        refreshAdaptiveColors()
 
         NSLayoutConstraint.activate([
             shadowContainer.topAnchor.constraint(equalTo: topAnchor, constant: outerShadowPadding),
@@ -635,28 +672,75 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             visualEffectView.leadingAnchor.constraint(equalTo: shadowContainer.leadingAnchor),
             visualEffectView.trailingAnchor.constraint(equalTo: shadowContainer.trailingAnchor),
 
+            innerRimView.topAnchor.constraint(equalTo: visualEffectView.topAnchor, constant: 0.5),
+            innerRimView.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor, constant: -0.5),
+            innerRimView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor, constant: 0.5),
+            innerRimView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor, constant: -0.5),
+
             dragGrip.topAnchor.constraint(equalTo: visualEffectView.topAnchor, constant: 4),
             dragGrip.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
             dragGrip.widthAnchor.constraint(equalToConstant: 32),
             dragGrip.heightAnchor.constraint(equalToConstant: 9),
 
-            iconScroll.topAnchor.constraint(equalTo: visualEffectView.topAnchor, constant: 15),
-            iconScroll.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
-            iconScroll.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+            scrollMaskContainer.topAnchor.constraint(equalTo: visualEffectView.topAnchor, constant: 15),
+            scrollMaskContainer.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
+            scrollMaskContainer.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+
+            iconScroll.topAnchor.constraint(equalTo: scrollMaskContainer.topAnchor),
+            iconScroll.bottomAnchor.constraint(equalTo: scrollMaskContainer.bottomAnchor),
+            iconScroll.leadingAnchor.constraint(equalTo: scrollMaskContainer.leadingAnchor),
+            iconScroll.trailingAnchor.constraint(equalTo: scrollMaskContainer.trailingAnchor),
+
             appsStackView.topAnchor.constraint(equalTo: iconDocument.topAnchor),
             appsStackView.leadingAnchor.constraint(equalTo: iconDocument.leadingAnchor),
             appsStackView.trailingAnchor.constraint(equalTo: iconDocument.trailingAnchor),
 
-            dividerView.topAnchor.constraint(equalTo: iconScroll.bottomAnchor, constant: 10),
-            dividerView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor, constant: 15),
-            dividerView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor, constant: -15),
+            dividerPill.topAnchor.constraint(equalTo: scrollMaskContainer.bottomAnchor, constant: 9),
+            dividerPill.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
+            dividerPill.widthAnchor.constraint(equalToConstant: 20),
+            dividerPill.heightAnchor.constraint(equalToConstant: 1.0),
 
-            moreButton.topAnchor.constraint(equalTo: dividerView.bottomAnchor, constant: 8),
+            moreButton.topAnchor.constraint(equalTo: dividerPill.bottomAnchor, constant: 6),
             moreButton.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
-            moreButton.widthAnchor.constraint(equalToConstant: 24),
-            moreButton.heightAnchor.constraint(equalToConstant: 20),
-            moreButton.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor, constant: -10)
+            moreButton.widthAnchor.constraint(equalToConstant: 32),
+            moreButton.heightAnchor.constraint(equalToConstant: 24),
+            moreButton.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor, constant: -9)
         ])
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshAdaptiveColors()
+    }
+
+    private var isDarkAppearance: Bool {
+        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    private var currentRunningDotCGColor: CGColor {
+        let dark = isDarkAppearance
+        var result = NSColor.white.withAlphaComponent(0.45).cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            result = dark
+                ? NSColor.white.withAlphaComponent(0.46).cgColor
+                : NSColor.labelColor.withAlphaComponent(0.32).cgColor
+        }
+        return result
+    }
+
+    private func refreshAdaptiveColors() {
+        let dark = isDarkAppearance
+        let dotColor = currentRunningDotCGColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            // Outer subtle dark keyline + inner specular white glass rim (native macOS Dock style)
+            visualEffectView.layer?.borderColor = NSColor.black.withAlphaComponent(dark ? 0.46 : 0.13).cgColor
+            innerRimView.layer?.borderColor = NSColor.white.withAlphaComponent(dark ? 0.20 : 0.56).cgColor
+            dividerPill.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(dark ? 0.14 : 0.10).cgColor
+            dropSlotIndicator.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.92).cgColor
+            for dot in runningDots.values {
+                dot.layer?.backgroundColor = dotColor
+            }
+        }
     }
 
     override func layout() {
@@ -665,15 +749,80 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
             roundedRect: shadowContainer.bounds, cornerWidth: cornerRadius,
             cornerHeight: cornerRadius, transform: nil
         )
+        // Keep inner specular rim above dynamic subviews
+        if innerRimView.superview === visualEffectView {
+            visualEffectView.addSubview(innerRimView, positioned: .above, relativeTo: nil)
+        }
+        updateScrollFadeMask()
+    }
+
+    @objc private func iconScrollBoundsChanged() {
+        updateScrollFadeMask()
+    }
+
+    /// Resident, continuous `smoothstep` optical feathering at the top and bottom of the scroll
+    /// viewport — zero threshold pop, smoothly dissolving icons as they approach the boundary.
+    private func updateScrollFadeMask() {
+        let viewportH = scrollMaskContainer.bounds.height
+        let docHeight = iconDocument.frame.height
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        guard viewportH > 1, docHeight > viewportH + 1 else {
+            scrollMaskContainer.layer?.mask = nil
+            CATransaction.commit()
+            return
+        }
+
+        let clipBounds = iconScroll.contentView.bounds
+        let featherZone: CGFloat = min(28.0, viewportH * 0.24)
+        let f = Double(featherZone / viewportH)
+
+        func smoothstep(_ x: CGFloat) -> CGFloat {
+            let t = min(1.0, max(0.0, x))
+            return t * t * (3.0 - 2.0 * t)
+        }
+
+        // Continuous progress in [0, 1] proportional to exact scroll distance from each boundary.
+        let topP = smoothstep(clipBounds.minY / featherZone)
+        let botP = smoothstep((docHeight - clipBounds.maxY) / featherZone)
+
+        let topEdgeAlpha = 1.0 - topP
+        let topMidAlpha = 1.0 - 0.52 * topP
+        let botMidAlpha = 1.0 - 0.52 * botP
+        let botEdgeAlpha = 1.0 - botP
+
+        scrollFadeMaskLayer.frame = scrollMaskContainer.bounds
+        scrollFadeMaskLayer.colors = [
+            NSColor.black.withAlphaComponent(topEdgeAlpha).cgColor,
+            NSColor.black.withAlphaComponent(topMidAlpha).cgColor,
+            NSColor.black.cgColor,
+            NSColor.black.cgColor,
+            NSColor.black.withAlphaComponent(botMidAlpha).cgColor,
+            NSColor.black.withAlphaComponent(botEdgeAlpha).cgColor
+        ]
+        scrollFadeMaskLayer.locations = [
+            0.0,
+            NSNumber(value: f * 0.42),
+            NSNumber(value: f),
+            NSNumber(value: 1.0 - f),
+            NSNumber(value: 1.0 - f * 0.42),
+            1.0
+        ]
+        if scrollMaskContainer.layer?.mask !== scrollFadeMaskLayer {
+            scrollMaskContainer.layer?.mask = scrollFadeMaskLayer
+        }
+        CATransaction.commit()
     }
 
     func panelHeight(maximum: CGFloat) -> CGFloat {
         appsStackView.layoutSubtreeIfNeeded()
         let contentHeight = appsStackView.fittingSize.height
-        let chromeHeight: CGFloat = 28 + 15 + 10 + 5 + 8 + 20 + 10
+        let chromeHeight: CGFloat = 28 + 15 + 9 + 1.0 + 6 + 24 + 9
         iconDocument.frame.size = NSSize(width: settings.dockVisualWidth, height: contentHeight)
         iconHeight.constant = min(contentHeight, max(0, maximum - chromeHeight))
         layoutSubtreeIfNeeded()
+        updateScrollFadeMask()
         return chromeHeight + iconHeight.constant
     }
 
@@ -799,26 +948,29 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         }
         baseIconCache = baseIconCache.filter { activeCacheKeys.contains($0.key) }
         updateRunningIndicators()
+        if let picker = popover.contentViewController as? AppPicker {
+            picker.updateExcluded(Set(store.entries.map(\.id)))
+        }
         onLayoutChange?()
     }
 
     private func addRunningDot(for button: DockItemButton, entryID: String) {
         let dot = PassthroughView()
         dot.wantsLayer = true
-        dot.layer?.cornerRadius = 2
-        dot.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.85).cgColor
+        dot.layer?.cornerRadius = 1.75
+        dot.layer?.backgroundColor = currentRunningDotCGColor
         dot.translatesAutoresizingMaskIntoConstraints = false
         dot.isHidden = true
         iconDocument.addSubview(dot)
         let horizontalConstraint: NSLayoutConstraint
         if settings.edge == .right {
-            horizontalConstraint = dot.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 3)
+            horizontalConstraint = dot.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 3.5)
         } else {
-            horizontalConstraint = dot.trailingAnchor.constraint(equalTo: button.leadingAnchor, constant: -3)
+            horizontalConstraint = dot.trailingAnchor.constraint(equalTo: button.leadingAnchor, constant: -3.5)
         }
         NSLayoutConstraint.activate([
-            dot.widthAnchor.constraint(equalToConstant: 4),
-            dot.heightAnchor.constraint(equalToConstant: 4),
+            dot.widthAnchor.constraint(equalToConstant: 3.5),
+            dot.heightAnchor.constraint(equalToConstant: 3.5),
             dot.centerYAnchor.constraint(equalTo: button.centerYAnchor),
             horizontalConstraint
         ])
@@ -1104,13 +1256,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         )
         dropSlotIndicator.isHidden = false
         visualEffectView.layer?.borderWidth = 1.2
-        visualEffectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.62).cgColor
+        visualEffectView.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.65).cgColor
     }
 
     private func hideDropSlotIndicator() {
         dropSlotIndicator.isHidden = true
         visualEffectView.layer?.borderWidth = 0.5
-        visualEffectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        refreshAdaptiveColors()
     }
 
     func updateSystemDockDropPreview(atScreenPoint screenPoint: NSPoint) {
@@ -1359,6 +1511,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                         front.target = self
                         front.representedObject = entry.bundleID
                     }
+                    let minCount = AppWindowHelper.minimizedAXWindows(for: running.processIdentifier).count
+                    if minCount > 0 {
+                        let title = minCount > 1 ? "恢复最小化的窗口（\(minCount)）" : "恢复最小化的窗口"
+                        let unmin = menu.addItem(withTitle: title, action: #selector(unminimizeAppWindows(_:)), keyEquivalent: "")
+                        unmin.target = self
+                        unmin.representedObject = running.processIdentifier
+                    }
                     let hide = menu.addItem(withTitle: "隐藏", action: #selector(hideRunningApp(_:)), keyEquivalent: "")
                     hide.target = self
                     hide.representedObject = entry.bundleID
@@ -1509,6 +1668,12 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func unminimizeAppWindows(_ sender: NSMenuItem) {
+        guard let pid = sender.representedObject as? pid_t else { return }
+        AppWindowHelper.unminimizeAllWindows(for: pid)
+        NSRunningApplication(processIdentifier: pid)?.activate()
+    }
+
     @objc private func quitRunningApp(_ sender: NSMenuItem) {
         guard let bundleID = sender.representedObject as? String else { return }
         for app in NSWorkspace.shared.runningApplications where app.bundleIdentifier == bundleID {
@@ -1614,13 +1779,22 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
                 offerRemovalOfMissingEntry(entry)
                 return
             }
-            if settings.clickActiveToHide,
-               let front = NSWorkspace.shared.frontmostApplication,
-               front.bundleIdentifier == entry.bundleID,
-               !front.isHidden {
-                front.hide()
-                onItemActivated?()
-                return
+            let running = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == entry.bundleID }
+            if let running {
+                let hasVisibleWin = AppWindowHelper.hasOnScreenWindow(pid: running.processIdentifier)
+                // Only click-to-hide when the app is frontmost AND actually has a visible window on screen.
+                // If its windows were minimized (⌘M), restore a minimized window instead of hiding it!
+                if settings.clickActiveToHide,
+                   running.isActive,
+                   !running.isHidden,
+                   hasVisibleWin {
+                    running.hide()
+                    onItemActivated?()
+                    return
+                }
+                if !hasVisibleWin {
+                    _ = AppWindowHelper.unminimizeOneWindow(for: running.processIdentifier)
+                }
             }
             let config = NSWorkspace.OpenConfiguration()
             config.activates = true

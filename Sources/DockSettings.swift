@@ -324,7 +324,7 @@ struct DockSettings: Codable, Equatable {
     }
 }
 
-let appDefaultVersion = "1.1.0"
+let appDefaultVersion = "1.2.0"
 
 /// Portable JSON backup containing both the pinned items and all Dock settings.
 struct DockBackup: Codable, Equatable {
