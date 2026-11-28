@@ -8,9 +8,13 @@
 ![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-| 浅色模式 · Light Mode (中文) | 深色模式 · Dark Mode (English) |
+| 浅色模式桌面 · Light Mode | 深色模式桌面 · Dark Mode |
 | :---: | :---: |
-| ![RightSideDock Light Mode](docs/screenshots/light-mode.png) | ![RightSideDock Dark Mode](docs/screenshots/dark-mode.png) |
+| ![RightSideDock Light Mode Desktop](docs/screenshots/real-light-desktop.jpg) | ![RightSideDock Dark Mode Desktop](docs/screenshots/real-dark-desktop.jpg) |
+| **应用搜索与快捷添加 · App Picker (`⋯`)** | **智能文件夹浏览 · Folder Browser** |
+| ![RightSideDock App Picker](docs/screenshots/real-app-picker.jpg) | ![RightSideDock Folder Popover](docs/screenshots/real-folder-popover.jpg) |
+| **设置界面 · 浅色中文 (Settings Light / 中文)** | **设置界面 · 深色英文 (Settings Dark / English)** |
+| ![RightSideDock Settings Light](docs/screenshots/light-mode.png) | ![RightSideDock Settings Dark](docs/screenshots/dark-mode.png) |
 
 ---
 
