@@ -357,6 +357,7 @@ button:focus-visible {
   display: block;
 }
 
+.shot-frame img.shot-hidden,
 .shot-hidden {
   display: none;
 }

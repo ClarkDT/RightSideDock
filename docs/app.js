@@ -36,7 +36,9 @@
       });
       if (shotLight && shotDark) {
         shotLight.classList.toggle("shot-hidden", mode !== "light");
+        shotLight.hidden = mode !== "light";
         shotDark.classList.toggle("shot-hidden", mode !== "dark");
+        shotDark.hidden = mode !== "dark";
       }
       if (mode === "light" || mode === "dark") {
         html.setAttribute("data-theme", mode);
