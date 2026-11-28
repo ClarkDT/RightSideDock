@@ -54,9 +54,9 @@ ChatGPT、Claude、AI 编辑器、终端、设计工具、笔记与各类高频�
   - **自由拖拽换边吸附**：按住顶部短横条或栏内空白处即可跨屏拖动，基于栏体中点实时显示半透明吸附预览，松手平滑停靠至 **左 / 右侧** 及 **偏上 / 居中 / 偏下**，支持多显示器固定或跟随鼠标屏幕。
   - **智能窗口唤醒与隐藏**：点击已在前台的应用可快捷隐藏（类似 `⌘H`，可开关）；若目标应用窗口处于最小化状态，点击自动智能还原最小化窗口。
   - **零空闲轮询自动隐藏 + 全局热键**：纯事件驱动 + 单次延迟定时器，静止状态 **0 CPU 轮询唤醒**；内置无需辅助功能权限的 Carbon 全局热键（默认 **`⌃⌥D`**）与顶部菜单栏快捷控制图标。
-- **中英双语实时切换 & 逐项恢复默认**
-  - 内置 **跟随系统 / 中文 / English** 三档语言切换，无需重启应用即可实时刷新全部菜单、弹窗、应用列表与设置窗口。
+- **个性化设置与配置备份**
   - 现代分栏卡片式「设置」窗口，每一行可调参数均配备独立的 `↺` 单项恢复默认按钮与分栏一键重置，并支持将完整布局与设置 **导出 / 导入为 `.json` 备份文件**。
+  - 目前支持**中文**与**英文**界面。
 
 ### 系统要求
 
@@ -137,9 +137,9 @@ Between AI assistants, AI code editors, terminals, design suites, and daily util
   - **Drag-to-Snap Positioning**: Grab the top handle or empty space to drag the Dock across monitors; snaps smoothly to **Left / Right Edge** and **Top / Center / Bottom** alignment based on the bar's midpoint with a live translucent preview.
   - **Smart Click-to-Hide & Unminimize**: Click the active frontmost app to hide it (`⌘H`-style, configurable), or click an app with minimized windows to automatically restore a minimized window.
   - **Zero-Polling Auto-Hide & Global Shortcut**: Event-driven edge reveal with a one-shot timer (**0% idle CPU polling**), paired with a permission-free Carbon global shortcut (**`⌃⌥D`** by default) and a mirrored menu bar status icon.
-- **Live Bilingual UI (`English` / `中文` / `System`) & Per-Parameter Reset**
-  - Switch between **System**, **中文**, and **English** live inside Settings — menus, popovers, app names, and the Settings window update instantaneously without restarting.
+- **Customizable Settings & Portable Backups**
   - Every adjustable slider, toggle, and selector features its own inline **Reset to Default (`↺`)** button alongside one-click page resets and portable **JSON Export / Import** backups.
+  - Currently supports **Chinese** and **English**.
 
 ### Requirements
 
