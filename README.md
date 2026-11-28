@@ -22,9 +22,17 @@
 
 ## 中文介绍
 
-**RightSideDock** 是一款使用 **纯原生 AppKit** 编写、**零第三方依赖** 的轻量级 macOS 悬浮侧边副 Dock（`LSUIElement` 后台辅助应用，不占用系统主 Dock 与 `⌘Tab` 应用切换器）。
+### 为什么做 RightSideDock？
 
-专为高频多任务工作流打造：你可以把日常高频工具（AI 助手、终端、代码编辑器、设计工具、常用项目文件夹与快捷网址）独立固定在屏幕侧边，随手唤起而不抢夺当前窗口焦点，彻底保持系统主 Dock 的清爽。
+**AI 时代，macOS 底部的主 Dock 栏早已不堪重负。**  
+ChatGPT、Claude、AI 编辑器、终端、设计工具、笔记与各类高频软件越装越多，底部 Dock 越挤越小，找一个常用工具常常要扫半天。
+
+**RightSideDock** 就是为你准备的**第二条轻量侧边 Dock**：
+- **把常用软件拆分出来**：将高频 AI 工具、生产力软件、常用项目文件夹和快捷网址独立放到屏幕侧边，彻底给底部主 Dock 减负；
+- **随时隐藏，随叫随到**：不需要时自动贴边隐藏或按 **`⌃⌥D`** 一键收起，需要时鼠标移近边缘或快捷键瞬间唤出，完全不打断当前窗口焦点；
+- **不止右侧，六大位置自由停靠**：不仅支持默认右侧，还支持自由拖拽或菜单一键停靠在 **屏幕左 / 右两侧的「偏上 · 居中 · 偏下」** 共 6 个位置，多显示器同样完美适配。
+
+> 纯原生 Swift + AppKit 构建，**零第三方依赖**，后台辅助模式运行（`LSUIElement`），不占用系统主 Dock 与 `⌘Tab` 切换器。
 
 ### 核心亮点
 
@@ -91,7 +99,17 @@ cd RightSideDock
 
 ## English Documentation
 
-**RightSideDock** is a lightweight, native floating side Dock for macOS built entirely with **pure AppKit and zero external dependencies**. Running as a clean background accessory app (`LSUIElement`), it stays out of your native macOS Dock and `⌘Tab` switcher while keeping your most-used apps, project folders, and web links one click away.
+### Why RightSideDock?
+
+**In the AI era, your macOS bottom Dock is overflowing.**  
+Between AI assistants, AI code editors, terminals, design suites, and daily utilities, the native bottom Dock quickly gets cramped and cluttered.
+
+**RightSideDock** gives you a clean **second floating Dock** on the side of your screen:
+- **Declutter your main Dock**: Split your most-used AI tools, daily apps, project folders, and web shortcuts into a dedicated side Dock;
+- **Hide anytime, summon instantly**: Tuck it away with zero-polling edge auto-hide or a quick **`⌃⌥D`** shortcut, and bring it back the moment you need it without stealing focus from your active window;
+- **Flexible placement beyond the right edge**: Drag and snap it to **Left or Right — Top, Center, or Bottom** (6 positions) across any monitor.
+
+> Built with **pure native AppKit and zero external dependencies**. Runs cleanly as an `LSUIElement` accessory app—never cluttering your native Dock or `⌘Tab` switcher.
 
 ### Key Features
 
