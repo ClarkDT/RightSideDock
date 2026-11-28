@@ -36,6 +36,11 @@ ChatGPT、Claude、AI 编辑器、终端、设计工具、笔记与各类高频�
 
 ### 核心亮点
 
+- **全场景丝滑拖拽，所见即所得**
+  - **从聚焦搜索（Spotlight `⌘Space`）直接拖入**：在苹果聚焦搜索里搜到任意软件，直接拖出来松手即可固定到副 Dock 指定位置；
+  - **从系统主 Dock 直接拖入**：直接按住底部主 Dock 的应用拖到副 Dock，自动按落点槽位插入，并**完整保留主 Dock 原图标**不被移除；
+  - **拖入文件夹、应用与网址**：直接把桌面或 Finder 里的常用文件夹、`.app` 软件、浏览器地址栏链接拖进副 Dock 即可固定；也可以把任意文件拖到副 Dock 的应用图标上直接打开；
+  - **拖拽排序、换边与移除**：从 `⋯` 搜索列表直接连续拖放多个应用上栏；栏内长按上下拖拽重排；拖出栏外松手带消失动画移除；按住顶部横条拖动即可跨屏吸附到左/右任意位置。
 - **原生级通透毛玻璃质感**
   - 采用 `NSVisualEffectView (.hudWindow)` 搭配双层光学描边（外侧微暗轮廓线 + 内侧高光折射边），自动适配浅色与深色模式。
   - 非激活悬浮面板设计（`.nonactivatingPanel`），点击或悬停不打断当前前台窗口输入焦点。
@@ -89,8 +94,9 @@ cd RightSideDock
 | 右键文件夹 → `显示模式` | 在 **自动 / 列表 / 预览（缩略图网格）** 之间切换并持久化 |
 | 按快捷键 `⌃⌥D` | 全局一键展开 / 收起副 Dock（可在设置中自定义录制或清除） |
 | 按住顶部横条或空白处拖动 | 将副 Dock 吸附到屏幕左/右侧、偏上/居中/偏下或另一块显示器 |
+| 从聚焦搜索（Spotlight `⌘Space`）拖出软件 | 搜到应用直接拖到副 Dock 指定槽位松手即可固定 |
 | 从系统主 Dock 拖图标到副 Dock | 将应用复制到副 Dock 指定槽位，同时自动保留主 Dock 原图标 |
-| 从 Finder 拖文件到应用图标上 | 使用对应应用打开该文件（按住 `⌥` 拖入文件夹则固定文件夹本身） |
+| 从桌面 / Finder 拖入文件夹或 `.app` | 直接固定文件夹或应用到对应槽位（拖文件到应用图标上则用该应用打开） |
 | 将图标拖出副 Dock 外松手 | 带消失动画从副 Dock 移除该条目 |
 
 ---
@@ -113,6 +119,11 @@ Between AI assistants, AI code editors, terminals, design suites, and daily util
 
 ### Key Features
 
+- **Effortless Drag & Drop Everywhere**
+  - **Drag Straight from Spotlight (`⌘Space`)**: Search for any app in macOS Spotlight and drag it directly onto your side Dock slot;
+  - **Drag from the macOS Main Dock**: Pull apps directly out of the bottom Dock onto RightSideDock—your original main Dock icon stays intact;
+  - **Drag Folders, Apps, URLs & Files**: Drop folders or `.app` bundles from Finder/Desktop, drag web links from your browser, drag multiple apps continuously from the `⋯` search popover, or drop files onto any Dock app icon to open them immediately;
+  - **Drag to Reorder, Remove, or Snap**: Drag icons vertically to reorder, drag out of the Dock to remove with a poof animation, or grab the top handle to drag and snap the Dock across displays.
 - **Native Translucent Glass Aesthetics**
   - Crafted with `NSVisualEffectView (.hudWindow)` and a dual-rim optical border (subtle outer dark keyline + inner specular highlight) that adapts seamlessly to Light and Dark Mode.
   - Non-activating floating panel (`.nonactivatingPanel`) — hovering or clicking never steals keyboard focus from your active window until needed.
