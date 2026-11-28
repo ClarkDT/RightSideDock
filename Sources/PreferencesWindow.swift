@@ -809,17 +809,22 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         // Open Source & Support card
-        let starBtn = NSButton(title: tr("★ GitHub 点赞", "★ Star on GitHub"), target: self, action: #selector(openGitHubRepoClicked))
+        let starBtn = NSButton(title: tr("★ GitHub 点赞", "★ Star"), target: self, action: #selector(openGitHubRepoClicked))
         starBtn.bezelStyle = .rounded
         starBtn.controlSize = .small
         starBtn.toolTip = "https://github.com/ClarkDT/RightSideDock"
 
-        let issuesBtn = NSButton(title: tr("反馈", "Issues"), target: self, action: #selector(openGitHubIssuesClicked))
+        let emailBtn = NSButton(title: tr("邮件反馈", "Email"), target: self, action: #selector(openFeedbackEmailClicked))
+        emailBtn.bezelStyle = .rounded
+        emailBtn.controlSize = .small
+        emailBtn.toolTip = "tangzengchen@gmail.com"
+
+        let issuesBtn = NSButton(title: "Issues", target: self, action: #selector(openGitHubIssuesClicked))
         issuesBtn.bezelStyle = .rounded
         issuesBtn.controlSize = .small
         issuesBtn.toolTip = "https://github.com/ClarkDT/RightSideDock/issues"
 
-        let githubStack = NSStackView(views: [starBtn, issuesBtn])
+        let githubStack = NSStackView(views: [starBtn, emailBtn, issuesBtn])
         githubStack.orientation = .horizontal
         githubStack.alignment = .centerY
         githubStack.spacing = 6
@@ -843,8 +848,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
         let communityCard = ModernSettingsCard(rows: [
             controlRow(
-                tr("开源仓库", "Open Source"),
-                subtitle: tr("MIT 免费开源 · 欢迎点颗 Star 或提交建议", "Free & MIT open-source · Star or share feedback"),
+                tr("开源与反馈", "Open Source & Feedback"),
+                subtitle: tr("免费开源 · 欢迎点 Star 或发邮件提建议", "MIT open-source · Star or send feedback"),
                 control: githubStack
             ),
             controlRow(
@@ -1291,6 +1296,18 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func openGitHubIssuesClicked() {
         if let url = URL(string: "https://github.com/ClarkDT/RightSideDock/issues") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openFeedbackEmailClicked() {
+        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? appDefaultVersion
+        let subject = "RightSideDock v\(version) Feedback"
+        var comps = URLComponents()
+        comps.scheme = "mailto"
+        comps.path = "tangzengchen@gmail.com"
+        comps.queryItems = [URLQueryItem(name: "subject", value: subject)]
+        if let url = comps.url {
             NSWorkspace.shared.open(url)
         }
     }
