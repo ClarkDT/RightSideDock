@@ -159,10 +159,18 @@ RightSideDock/
 │   ├── AppPicker.swift                 # Instant app search popover with multi-item drag-to-Dock
 │   ├── FolderPopover.swift             # Hierarchical folder popover with Auto / List / QuickLook Grid modes
 │   ├── HotKeyManager.swift             # Carbon RegisterEventHotKey manager & shortcut recorder control
+│   ├── UpdateChecker.swift             # Zero-dependency GitHub Releases update checker
 │   └── SelfTest.swift                  # Automated headless test suite (`./RightSideDock --self-test`)
 └── tools/
     └── make_icon.swift                 # Procedural vector generator for AppIcon.icns
 ```
+
+## 常见问题 · FAQ
+
+**Q：与 ExtraDock 等同类工具相比有什么区别？**  
+如果你在寻找 **ExtraDock 的免费开源替代方案（Free & Open-Source ExtraDock Alternative）**，RightSideDock 走的是**开箱即用、克制精简**的路线：没有繁琐的配置流程、没有花哨冗余的多栏堆砌，也完全免费（MIT 开源）。装好即可直接从聚焦搜索或主 Dock 拖入常用应用与文件夹，双击顶部横条可随时开启/关闭自动隐藏，专注把一条原生侧边副 Dock 做到顺手轻量。
+
+> Looking for a **free, open-source ExtraDock alternative** for macOS? RightSideDock is designed to be minimal, restrained, and ready out of the box—built with pure native AppKit (zero dependencies, MIT licensed) without heavy configuration or paywalls.
 
 ## 支持与赞助 · Support
 
