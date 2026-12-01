@@ -316,10 +316,20 @@ final class DragGripView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        toolTip = tr("按住拖动可移到屏幕左/右侧或上/中/下", "Drag to move Dock to left/right edge or top/center/bottom")
+        toolTip = tr("拖动调整停靠位置 · 双击开启/关闭自动隐藏", "Drag to move Dock · Double-click to toggle Auto-Hide")
         pillLayer.cornerRadius = 1.75
         layer?.addSublayer(pillLayer)
         refreshColor()
+    }
+
+    /// Brief accent flash when double-clicking the top bar toggles Auto-Hide.
+    func flashToggleFeedback() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            pillLayer.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.9).cgColor
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
+            self?.refreshColor()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -949,7 +959,7 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     func refreshLocalizedChrome() {
-        dragGrip.toolTip = tr("按住拖动可移到屏幕左/右侧或上/中/下", "Drag to move Dock to left/right edge or top/center/bottom")
+        dragGrip.toolTip = tr("拖动调整停靠位置 · 双击开启/关闭自动隐藏", "Drag to move Dock · Double-click to toggle Auto-Hide")
         moreButton.toolTip = tr("更多操作（搜索添加 / 文件夹 / 网址 / 设置）", "More (Add Apps / Folder / URL / Settings)")
     }
 
@@ -960,6 +970,13 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     override func mouseDown(with event: NSEvent) {
         guard let panel = window, reorderDrag == nil, !externalDragActive else {
             super.mouseDown(with: event)
+            return
+        }
+        let localInChrome = visualEffectView.convert(event.locationInWindow, from: nil)
+        let gripHitRect = dragGrip.frame.insetBy(dx: -8, dy: -4)
+        if event.clickCount == 2, gripHitRect.contains(localInChrome) {
+            dragGrip.flashToggleFeedback()
+            toggleAutoHide?()
             return
         }
         let startScreen = panel.convertPoint(toScreen: event.locationInWindow)
@@ -1704,6 +1721,16 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     private func populateEntryMenuItems(into menu: NSMenu, for entry: DockEntry) {
+        if entry.kind != .divider {
+            let pinTitle = entry.isPinned
+                ? tr("取消置顶", "Unpin from Top")
+                : tr("置顶", "Pin to Top")
+            let pinItem = menu.addItem(withTitle: pinTitle, action: #selector(togglePinEntryFromMenu(_:)), keyEquivalent: "")
+            pinItem.target = self
+            pinItem.representedObject = entry.id
+            menu.addItem(.separator())
+        }
+
         switch entry.kind {
         case .app:
             let appURL = entry.applicationURL
@@ -1833,15 +1860,6 @@ final class RightSideDockView: NSView, NSPopoverDelegate, NSMenuDelegate {
     }
 
     private func addInsertDividerAndRemoveItems(into menu: NSMenu, for entry: DockEntry) {
-        if entry.kind != .divider {
-            let pinTitle = entry.isPinned
-                ? tr("取消置顶", "Unpin from Top")
-                : tr("置顶", "Pin to Top")
-            let pinItem = menu.addItem(withTitle: pinTitle, action: #selector(togglePinEntryFromMenu(_:)), keyEquivalent: "")
-            pinItem.target = self
-            pinItem.representedObject = entry.id
-        }
-
         let insertDiv = menu.addItem(withTitle: tr("在下方插入分隔线", "Insert Divider Below"), action: #selector(insertDividerBelow(_:)), keyEquivalent: "")
         insertDiv.target = self
         insertDiv.representedObject = entry.id
