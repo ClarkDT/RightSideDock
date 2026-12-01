@@ -836,10 +836,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         let kofiBtn = NSButton(title: "Ko-fi ☕️", target: self, action: #selector(openKofiClicked))
         kofiBtn.bezelStyle = .rounded
         kofiBtn.controlSize = .small
-        kofiBtn.toolTip = tr(
-            "https://ko-fi.com/clarktang（海外收款通路配置中）",
-            "https://ko-fi.com/clarktang (Payment setup in progress)"
-        )
+        kofiBtn.toolTip = "https://ko-fi.com/clarktang"
 
         let supportStack = NSStackView(views: [qrBtn, kofiBtn])
         supportStack.orientation = .horizontal

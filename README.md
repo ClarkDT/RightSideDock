@@ -179,8 +179,7 @@ RightSideDock 免费开源、无广告、零遥测。如果它让你的日常工
 
 </details>
 
-- **Ko-fi (International)**：[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20RightSideDock-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/clarktang) (`https://ko-fi.com/clarktang`)  
-  > *注：Ko-fi 海外收款通路目前正在配置处理中，即将正式开放（Note: Ko-fi international payment setup is currently in progress and will be available soon).*
+- **Ko-fi (International)**：[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20RightSideDock-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/clarktang) (`https://ko-fi.com/clarktang`)
 
 ---
 
