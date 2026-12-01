@@ -436,6 +436,37 @@ enum SelfTest {
             check(versionFile == appDefaultVersion, "VERSION file matches appDefaultVersion (\(versionFile))")
         }
 
+        // UpdateChecker semver comparison and GitHub release JSON parsing
+        check(UpdateChecker.compareVersions("1.3.0", "v1.3.0") == .orderedSame
+              && UpdateChecker.compareVersions("1.3", "1.3.0") == .orderedSame
+              && UpdateChecker.compareVersions("1.3.0", "v1.3.1") == .orderedAscending
+              && UpdateChecker.compareVersions("1.3.0", "1.10.0") == .orderedAscending
+              && UpdateChecker.compareVersions("1.4.0", "1.3.9") == .orderedDescending
+              && UpdateChecker.compareVersions("1.3.0-beta.1", "1.3.0") == .orderedAscending,
+              "UpdateChecker compares semantic versions accurately across tags and prereleases")
+
+        let sampleReleaseJSON = """
+        {
+          "tag_name": "v1.4.0",
+          "html_url": "https://github.com/ClarkDT/RightSideDock/releases/tag/v1.4.0",
+          "body": "Bug fixes and improvements",
+          "assets": [
+            {
+              "name": "RightSideDock-v1.4.0-macos-arm64.zip",
+              "browser_download_url": "https://github.com/ClarkDT/RightSideDock/releases/download/v1.4.0/RightSideDock-v1.4.0-macos-arm64.zip"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        if let parsedRelease = UpdateChecker.parseLatestRelease(from: sampleReleaseJSON) {
+            check(parsedRelease.version == "1.4.0"
+                  && parsedRelease.downloadURL.lastPathComponent == "RightSideDock-v1.4.0-macos-arm64.zip"
+                  && parsedRelease.releaseNotes == "Bug fixes and improvements",
+                  "UpdateChecker parses GitHub latest release payload and selects arm64 zip asset")
+        } else {
+            check(false, "UpdateChecker parses GitHub latest release payload and selects arm64 zip asset")
+        }
+
         print(failures == 0 ? "All self-tests passed" : "\(failures) self-test(s) failed")
         return failures == 0
     }

@@ -121,6 +121,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let prefs = menu.addItem(withTitle: tr("设置…", "Settings…"), action: #selector(openPrefsClicked), keyEquivalent: ",")
         prefs.target = self
 
+        let checkUpdates = menu.addItem(withTitle: tr("检查更新…", "Check for Updates…"), action: #selector(checkUpdatesClicked), keyEquivalent: "")
+        checkUpdates.target = self
+
         let quit = menu.addItem(withTitle: tr("退出 RightSideDock", "Quit RightSideDock"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
     }
@@ -129,6 +132,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func openAddClicked() { onOpenAddPopover?() }
     @objc private func toggleAutoHideClicked() { onToggleAutoHide?() }
     @objc private func openPrefsClicked() { onOpenPreferences?() }
+    @objc private func checkUpdatesClicked() { UpdateChecker.shared.checkForUpdates() }
 
     @objc private func selectEdge(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let edge = DockEdge(rawValue: raw) else { return }

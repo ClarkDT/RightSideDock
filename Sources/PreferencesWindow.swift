@@ -808,7 +808,14 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-        // Open Source & Support card
+        // Software Update + Open Source & Support card
+        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? appDefaultVersion
+
+        let checkUpdateBtn = NSButton(title: tr("检查更新", "Check for Updates"), target: self, action: #selector(checkForUpdatesClicked(_:)))
+        checkUpdateBtn.bezelStyle = .rounded
+        checkUpdateBtn.controlSize = .small
+        checkUpdateBtn.toolTip = tr("从 GitHub Releases 检查最新版本", "Check GitHub Releases for a newer version")
+
         let starBtn = NSButton(title: tr("★ GitHub 点赞", "★ Star"), target: self, action: #selector(openGitHubRepoClicked))
         starBtn.bezelStyle = .rounded
         starBtn.controlSize = .small
@@ -845,6 +852,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
         let communityCard = ModernSettingsCard(rows: [
             controlRow(
+                tr("软件更新", "Software Update"),
+                subtitle: tr("当前版本 v\(version) · 从 GitHub Releases 检查最新版本", "Current version v\(version) · Check GitHub Releases"),
+                control: checkUpdateBtn
+            ),
+            controlRow(
                 tr("开源与反馈", "Open Source & Feedback"),
                 subtitle: tr("免费开源 · 欢迎点 Star 或发邮件提建议", "MIT open-source · Star or send feedback"),
                 control: githubStack
@@ -858,7 +870,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         stack.addArrangedSubview(communityCard)
         communityCard.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? appDefaultVersion
         let about = NSTextField(labelWithString: tr(
             "RightSideDock v\(version) · 纯原生 AppKit 构建",
             "RightSideDock v\(version) · Pure Native AppKit"
@@ -1312,6 +1323,14 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     @objc private func openKofiClicked() {
         if let url = URL(string: "https://ko-fi.com/clarktang") {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func checkForUpdatesClicked(_ sender: NSButton) {
+        let idleTitle = tr("检查更新", "Check for Updates")
+        UpdateChecker.shared.checkForUpdates(presentingWindow: window) { [weak sender] checking in
+            sender?.isEnabled = !checking
+            sender?.title = checking ? tr("检查中…", "Checking…") : idleTitle
         }
     }
 
