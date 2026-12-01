@@ -5,6 +5,7 @@ final class UpdateChecker {
     static let shared = UpdateChecker()
 
     static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/ClarkDT/RightSideDock/releases/latest")!
+    static let latestReleaseWebURL = URL(string: "https://github.com/ClarkDT/RightSideDock/releases/latest")!
     static let releasesPageURL = URL(string: "https://github.com/ClarkDT/RightSideDock/releases")!
 
     struct ReleaseInfo: Equatable {
@@ -105,6 +106,30 @@ final class UpdateChecker {
         )
     }
 
+    /// Fallback parser for GitHub's `/releases/latest` web redirect URL
+    /// (e.g. `https://github.com/ClarkDT/RightSideDock/releases/tag/v1.3.0`),
+    /// which is not subject to `api.github.com`'s 60 req/hr unauthenticated IP rate limit.
+    static func parseRelease(fromRedirectURL url: URL) -> ReleaseInfo? {
+        let components = url.pathComponents
+        guard let tagIndex = components.firstIndex(of: "tag"),
+              tagIndex + 1 < components.count else {
+            return nil
+        }
+        let rawTag = components[tagIndex + 1]
+        let version = normalizedVersion(rawTag)
+        guard !version.isEmpty else { return nil }
+        let downloadURL = URL(
+            string: "https://github.com/ClarkDT/RightSideDock/releases/download/\(rawTag)/RightSideDock-\(rawTag)-macos-arm64.zip"
+        ) ?? url
+        return ReleaseInfo(
+            tagName: rawTag,
+            version: version,
+            htmlURL: url,
+            downloadURL: downloadURL,
+            releaseNotes: ""
+        )
+    }
+
     func checkForUpdates(presentingWindow: NSWindow? = nil, onStateChange: ((Bool) -> Void)? = nil) {
         guard !isChecking else { return }
         isChecking = true
@@ -114,43 +139,109 @@ final class UpdateChecker {
         var request = URLRequest(
             url: Self.latestReleaseAPIURL,
             cachePolicy: .reloadIgnoringLocalCacheData,
-            timeoutInterval: 12
+            timeoutInterval: 10
         )
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("RightSideDock/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
         URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.isChecking = false
-                onStateChange?(false)
+            guard let self else { return }
 
-                if let error {
-                    self.presentErrorAlert(
-                        message: error.localizedDescription,
-                        presentingWindow: presentingWindow
-                    )
-                    return
-                }
+            if error == nil,
+               let http = response as? HTTPURLResponse,
+               (200...299).contains(http.statusCode),
+               let data,
+               let release = Self.parseLatestRelease(from: data) {
+                self.finishCheck(
+                    currentVersion: currentVersion,
+                    release: release,
+                    errorMessage: nil,
+                    presentingWindow: presentingWindow,
+                    onStateChange: onStateChange
+                )
+                return
+            }
 
-                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                    let msg = tr(
-                        "GitHub 服务器返回状态码 \(http.statusCode)，请稍后重试或直接前往 Releases 页面查看。",
-                        "GitHub returned HTTP \(http.statusCode). Please try again later or open the Releases page."
-                    )
-                    self.presentErrorAlert(message: msg, presentingWindow: presentingWindow)
-                    return
-                }
+            // Fallback to rate-limit-free GitHub web `/releases/latest` redirect
+            // (handles shared proxy/VPN 403 rate limits on api.github.com).
+            self.checkViaWebRedirect(
+                currentVersion: currentVersion,
+                primaryError: error,
+                primaryStatusCode: (response as? HTTPURLResponse)?.statusCode,
+                presentingWindow: presentingWindow,
+                onStateChange: onStateChange
+            )
+        }.resume()
+    }
 
-                guard let data, let release = Self.parseLatestRelease(from: data) else {
-                    let msg = tr(
-                        "无法解析最新版本信息，请前往 GitHub Releases 页面查看。",
-                        "Unable to parse the latest release info. Please check the GitHub Releases page."
-                    )
-                    self.presentErrorAlert(message: msg, presentingWindow: presentingWindow)
-                    return
-                }
+    private func checkViaWebRedirect(
+        currentVersion: String,
+        primaryError: Error?,
+        primaryStatusCode: Int?,
+        presentingWindow: NSWindow?,
+        onStateChange: ((Bool) -> Void)?
+    ) {
+        var req = URLRequest(
+            url: Self.latestReleaseWebURL,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 12
+        )
+        req.httpMethod = "HEAD"
+        req.setValue("RightSideDock/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
+        URLSession.shared.dataTask(with: req) { [weak self] _, response, error in
+            guard let self else { return }
+            if error == nil,
+               let http = response as? HTTPURLResponse,
+               (200...399).contains(http.statusCode),
+               let finalURL = http.url,
+               let release = Self.parseRelease(fromRedirectURL: finalURL) {
+                self.finishCheck(
+                    currentVersion: currentVersion,
+                    release: release,
+                    errorMessage: nil,
+                    presentingWindow: presentingWindow,
+                    onStateChange: onStateChange
+                )
+                return
+            }
+
+            let msg: String
+            if let err = error ?? primaryError {
+                msg = err.localizedDescription
+            } else if let code = primaryStatusCode {
+                msg = tr(
+                    "GitHub 服务器返回状态码 \(code)，请稍后重试或直接前往 Releases 页面查看。",
+                    "GitHub returned HTTP \(code). Please try again later or open the Releases page."
+                )
+            } else {
+                msg = tr(
+                    "无法获取最新版本信息，请前往 GitHub Releases 页面查看。",
+                    "Unable to fetch the latest release info. Please check the GitHub Releases page."
+                )
+            }
+            self.finishCheck(
+                currentVersion: currentVersion,
+                release: nil,
+                errorMessage: msg,
+                presentingWindow: presentingWindow,
+                onStateChange: onStateChange
+            )
+        }.resume()
+    }
+
+    private func finishCheck(
+        currentVersion: String,
+        release: ReleaseInfo?,
+        errorMessage: String?,
+        presentingWindow: NSWindow?,
+        onStateChange: ((Bool) -> Void)?
+    ) {
+        DispatchQueue.main.async {
+            self.isChecking = false
+            onStateChange?(false)
+
+            if let release {
                 if Self.compareVersions(currentVersion, release.version) == .orderedAscending {
                     self.presentUpdateAvailableAlert(
                         currentVersion: currentVersion,
@@ -164,8 +255,13 @@ final class UpdateChecker {
                         presentingWindow: presentingWindow
                     )
                 }
+            } else {
+                self.presentErrorAlert(
+                    message: errorMessage ?? tr("检查更新失败。", "Update check failed."),
+                    presentingWindow: presentingWindow
+                )
             }
-        }.resume()
+        }
     }
 
     private func presentAlert(

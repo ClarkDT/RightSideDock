@@ -467,6 +467,16 @@ enum SelfTest {
             check(false, "UpdateChecker parses GitHub latest release payload and selects arm64 zip asset")
         }
 
+        if let redirectURL = URL(string: "https://github.com/ClarkDT/RightSideDock/releases/tag/v1.3.0"),
+           let redirectRelease = UpdateChecker.parseRelease(fromRedirectURL: redirectURL) {
+            check(redirectRelease.version == "1.3.0"
+                  && redirectRelease.tagName == "v1.3.0"
+                  && redirectRelease.downloadURL.lastPathComponent == "RightSideDock-v1.3.0-macos-arm64.zip",
+                  "UpdateChecker parses rate-limit-free GitHub web redirect URL accurately")
+        } else {
+            check(false, "UpdateChecker parses rate-limit-free GitHub web redirect URL accurately")
+        }
+
         print(failures == 0 ? "All self-tests passed" : "\(failures) self-test(s) failed")
         return failures == 0
     }
